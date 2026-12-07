@@ -25,27 +25,20 @@ function savedTheme(): Theme | null {
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [preference, setPreference] = useState(savedTheme);
-  const [systemDark, setSystemDark] = useState(
-    () => window.matchMedia("(prefers-color-scheme: dark)").matches,
-  );
-  const theme = preference ?? (systemDark ? "dark" : "light");
+  const theme = preference ?? "light";
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute("content", theme === "dark" ? "#0b1220" : "#f4f6fa");
+      ?.setAttribute("content", theme === "dark" ? "#e0e8d8" : "#eef2f4");
   }, [theme]);
   useEffect(() => {
-    const query = window.matchMedia("(prefers-color-scheme: dark)");
-    const followSystem = () => setSystemDark(query.matches);
     const followStorage = (event: StorageEvent) => {
       if (event.key === storageKey || event.key === null)
         setPreference(savedTheme());
     };
-    query.addEventListener("change", followSystem);
     window.addEventListener("storage", followStorage);
     return () => {
-      query.removeEventListener("change", followSystem);
       window.removeEventListener("storage", followStorage);
     };
   }, []);
@@ -76,21 +69,21 @@ export function useChartColors() {
     ? {
         text: "#a6b6cc",
         grid: "#29394f",
-        income: "#8faaff",
-        expense: "#5bd0b4",
+        income: "#76dbbc",
+        expense: "#ffaa99",
         baseline: "#9daccc",
         empty: "#29394f",
         tooltip: "#23334b",
         tooltipText: "#edf3fc",
       }
     : {
-        text: "#8490a3",
+        text: "#586774",
         grid: "#edf0f5",
-        income: "#4263eb",
-        expense: "#24aa97",
+        income: "#159e78",
+        expense: "#e97662",
         baseline: "#a1acc5",
         empty: "#edf0f5",
-        tooltip: "#101c34",
-        tooltipText: "#ffffff",
+        tooltip: "#eaf1ee",
+        tooltipText: "#23382f",
       };
 }

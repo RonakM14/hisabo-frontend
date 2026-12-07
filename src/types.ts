@@ -22,6 +22,9 @@ export interface Transaction {
   date: string;
   createdAt: string;
   updatedAt: string;
+  notes?: string;
+  tags?: string;
+  reviewed?: boolean;
 }
 export interface MonthLedger {
   budgetOrigin?: "UNSET" | "MANUAL" | "CARRIED";
@@ -43,6 +46,7 @@ export interface YearLedger {
   revision: number;
   demo: boolean;
   months: MonthLedger[];
+  deletedTransactions?: Transaction[];
   workbook?: { fileName: string; warning: string | null };
 }
 export type TransactionDraft = Omit<

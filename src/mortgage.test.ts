@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  syncExtraPrincipalTotals,
   datedPayments,
   modeledPaymentDate,
   nextPaymentDate,
@@ -113,12 +114,12 @@ describe("dated mortgage payments", () => {
     ).toEqual(["first", "same-day", "second"]);
     expect(payments[0].id).toBe("second");
   });
-  it("shows the next anchored due date across month ends, leap years, and year boundaries", () => {
+  it("keeps actual extra-payment dates across month ends, leap years, and year boundaries", () => {
     expect(nextPaymentDate("2028-01-31")).toBe("2028-02-29");
     expect(modeledPaymentDate("2028-01-31", "2028-02-29")).toBe("2028-02-29");
-    expect(modeledPaymentDate("2028-01-31", "2028-03-01")).toBe("2028-03-31");
-    expect(modeledPaymentDate("2026-11-15", "2026-12-16")).toBe("2027-01-15");
-    expect(modeledPaymentDate("2026-01-15", "2026-01-16")).toBe("2026-02-15");
+    expect(modeledPaymentDate("2028-01-31", "2028-03-01")).toBe("2028-03-01");
+    expect(modeledPaymentDate("2026-11-15", "2026-12-16")).toBe("2026-12-16");
+    expect(modeledPaymentDate("2026-01-15", "2026-01-16")).toBe("2026-01-16");
   });
   it("leaves date hints empty while required dates are unfilled", () => {
     expect(nextPaymentDate("")).toBe("");
@@ -149,5 +150,25 @@ describe("one-time payment editor date range", () => {
       min: "1900-01-01",
       max: "2100-12-31",
     });
+  });
+});
+
+describe("dated extras update monthly totals", () => {
+  const first = {date: "2026-11-04", amount: "2000.07"};
+  const second = {date: "2026-11-10", amount: "2000.04"};
+  it("applies an added payment despite a previously fixed total", () => {
+    expect(syncExtraPrincipalTotals([first], [first, second], [{month:"2026-11",amount:"2000.07"}])[0].amount).toBe("4000.11");
+  });
+  it("keeps the separately planned remainder", () => {
+    expect(syncExtraPrincipalTotals([first], [first, second], [{month:"2026-11",amount:"2500.07"}])[0].amount).toBe("4500.11");
+  });
+  it("updates both months when a payment moves and preserves later recurring behavior", () => {
+    expect(syncExtraPrincipalTotals([first], [{...first,date:"2026-12-04"}], [{month:"2026-11",amount:"2500.07"},{month:"2026-12",amount:"500"}])).toEqual([{month:"2026-11",amount:"500.00"},{month:"2026-12",amount:"2500.07"}]);
+    expect(syncExtraPrincipalTotals([], [first], [])).toEqual([]);
+  });
+  it("removal and undo restore the monthly total without double counting", () => {
+    const reduced=syncExtraPrincipalTotals([first,second],[first],[{month:"2026-11",amount:"4500.11"}]);
+    expect(reduced[0].amount).toBe("2500.07");
+    expect(syncExtraPrincipalTotals([first],[first,second],reduced)[0].amount).toBe("4500.11");
   });
 });

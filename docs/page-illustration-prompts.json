@@ -1,0 +1,18 @@
+{
+  "mode": "Built-in image generation",
+  "style": "Transparent 3D clay/neumorphic illustration; friendly person in green sweater, mint and ivory, gold and coral details; soft studio lighting; compact composition; no text, numbers, logos or watermarks.",
+  "scenes": {
+    "budget": "a friendly person arranging small mint budget envelopes beside an open planner and gold coins",
+    "transactions": "a friendly person checking purchase receipts beside a mint bank card and small receipt printer",
+    "accounts": "a friendly person organizing a mint wallet, bank cards and small savings jars",
+    "goals": "a friendly person placing a gold coin in a mint piggy bank beside a small target flag",
+    "debt": "a friendly person checking off a loan payoff checklist beside a mint shield and diminishing coin stacks",
+    "mortgage": "a friendly person holding a key beside a small cozy mint-roof house and mortgage document",
+    "investments": "a friendly person tending a small growing plant beside ascending mint investment bars and gold coins",
+    "netWorth": "a friendly person balancing a small scale holding a house and gold coins beside a mint ledger",
+    "paychecks": "a friendly person arranging a paycheck envelope, mint calendar and small bill envelopes",
+    "cashFlow": "a friendly person tracing a smooth mint money-flow ribbon between incoming and outgoing coin stacks",
+    "reports": "a friendly person studying a mint financial report with a small pie chart and bar chart",
+    "insights": "a friendly person examining a mint chart with a magnifying glass beside a soft glowing idea bulb"
+  }
+}

@@ -1,3 +1,5 @@
+import MortgageMetricArt from "./MortgageMetricArt";
+import PageIllustration from "./PageIllustration";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import {
@@ -15,7 +17,6 @@ import {
   X,
 } from "lucide-react";
 import { api, ApiError } from "./api";
-import MortgageBalanceChart from "./MortgageBalanceChart";
 import EscrowPlanner from "./EscrowPlanner";
 import OneTimePayments from "./OneTimePayments";
 import HomeSaleCalculator from "./HomeSaleCalculator";
@@ -27,9 +28,11 @@ import type {
   MortgageInput,
   MortgageView,
   EscrowDraft,
+  PrincipalDraft,
   HomeSale,
 } from "./mortgage";
 import {
+  syncExtraPrincipalTotals,
   datedPayments,
   downloadBlob,
   nextPaymentMonth,
@@ -50,6 +53,7 @@ interface Draft {
   extraStartMonth: string;
   oneTimePayments: { id: string; date: string; amount: string }[];
   escrowChanges: EscrowDraft[];
+  extraPrincipalOverrides: PrincipalDraft[];
 }
 const emptyDraft: Draft = {
   startDate: "",
@@ -65,6 +69,7 @@ const emptyDraft: Draft = {
   extraStartMonth: "",
   oneTimePayments: [],
   escrowChanges: [],
+  extraPrincipalOverrides: [],
 };
 function draftFrom(view: MortgageView): Draft {
   if (!view.loan) return { ...emptyDraft };
@@ -85,6 +90,10 @@ function draftFrom(view: MortgageView): Draft {
     oneTimePayments: datedPayments(l, s).map((p) => ({
       ...p,
       amount: String(p.amount),
+    })),
+    extraPrincipalOverrides: (s.extraPrincipalOverrides || []).map((entry) => ({
+      ...entry,
+      amount: String(entry.amount),
     })),
     escrowChanges: (s.escrowChanges || []).map((entry) => ({
       ...entry,
@@ -118,6 +127,10 @@ function inputFrom(draft: Draft): MortgageInput {
       oneTimePayments: draft.oneTimePayments.map((p) => ({
         ...p,
         amount: Number(p.amount),
+      })),
+      extraPrincipalOverrides: draft.extraPrincipalOverrides.map((entry) => ({
+        ...entry,
+        amount: entry.amount.trim() === "" ? NaN : Number(entry.amount),
       })),
       escrowChanges: draft.escrowChanges.map((entry) => ({
         ...entry,
@@ -247,7 +260,21 @@ export default function MortgageWorkspace({
   }, [profileId, reload]);
   const input = inputFrom(draft),
     fingerprint = JSON.stringify(input);
-  const current = fingerprint === analyzedInput ? analysis : null;
+  const current = analysis;
+  const resultsStale = fingerprint !== analyzedInput;
+  useEffect(() => {
+    if (!resultsStale || !view?.loan || !view.supportsActualPaymentDates || busy || editingDetails || loading) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      const request = JSON.parse(fingerprint) as MortgageInput;
+      const amounts = [...draft.extraPrincipalOverrides, ...draft.escrowChanges, ...draft.oneTimePayments];
+      if (amounts.some(entry => entry.amount.trim() === "" || !Number.isFinite(Number(entry.amount)) || Number(entry.amount) < 0)) return;
+      api.previewMortgage(profileId, request, controller.signal).then(result => {
+        if (!controller.signal.aborted) { setAnalysis(result); setAnalyzedInput(fingerprint); setError(""); }
+      }).catch(reason => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Could not update the estimate."); });
+    }, 450);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [fingerprint, resultsStale, profileId, view?.supportsActualPaymentDates, view?.loan, busy, editingDetails, loading]);
   const dirty = fingerprint !== savedInput;
   const detailsLocked = !!view?.loan && !editingDetails;
   const now = new Date();
@@ -282,7 +309,7 @@ export default function MortgageWorkspace({
     Number(draft.monthlyExtra) > 0
       ? `${money(Number(draft.monthlyExtra), 0)} a month`
       : "No monthly extra"
-  }${oneTimeTotal > 0 ? ` plus ${money(oneTimeTotal, 0)} one-time` : ""}`;
+  }${oneTimeTotal > 0 ? ` plus ${money(oneTimeTotal, 0)} one-time` : ""}${draft.extraPrincipalOverrides.length ? ` · ${draft.extraPrincipalOverrides.length} monthly total(s) edited` : ""}`;
   function editDetails() {
     setEditingDetails(true);
     setStatus("");
@@ -303,6 +330,7 @@ export default function MortgageWorkspace({
       extraStartMonth: previous.extraStartMonth,
       oneTimePayments: previous.oneTimePayments,
       escrowChanges: previous.escrowChanges,
+      extraPrincipalOverrides: previous.extraPrincipalOverrides,
     }));
     setEditingDetails(false);
     setAnalysis(view.analysis);
@@ -324,20 +352,24 @@ export default function MortgageWorkspace({
   }
   async function calculate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!view?.supportsDatedPayments || !view.supportsMonthlyEscrow) {
+    if (
+      !view?.supportsDatedPayments ||
+      !view.supportsMonthlyEscrow ||
+      !view.supportsMonthlyPrincipal || !view.supportsActualPaymentDates
+    ) {
       setError(
-        "Restart the Java backend and reload the saved plan to enable monthly escrow and dated payments.",
+        "Restart the Java backend and reload the saved plan to enable payments on their entered dates.",
       );
       return;
     }
     if (
-      draft.escrowChanges.some(
+      [...draft.escrowChanges, ...draft.extraPrincipalOverrides].some(
         (entry) =>
           entry.amount.trim() === "" || !Number.isFinite(Number(entry.amount)),
       )
     ) {
       setError(
-        "Enter an escrow amount for every edited month, or reset the month to use the previous amount.",
+        "Enter an amount for every edited month, or reset the month to restore the plan.",
       );
       return;
     }
@@ -469,7 +501,10 @@ export default function MortgageWorkspace({
     )
     .sort((a, b) => b.date.localeCompare(a.date));
   const numberInput = (
-    key: Exclude<keyof Draft, "oneTimePayments" | "escrowChanges">,
+    key: Exclude<
+      keyof Draft,
+      "oneTimePayments" | "escrowChanges" | "extraPrincipalOverrides"
+    >,
     extra: {
       min?: string;
       max?: string;
@@ -490,8 +525,8 @@ export default function MortgageWorkspace({
     />
   );
   return (
-    <section className="mortgage-workspace" aria-label="Mortgage planner">
-      <motion.div className="page-heading" {...rise()}>
+    <section className="mortgage-workspace mortgage-studio mortgage-workbench" aria-label="Mortgage planner">
+      <motion.div className="page-heading illustrated-page-heading" {...rise()}>
         <div>
           <span className="overline">Home and mortgage</span>
           <h1>Mortgage planner</h1>
@@ -499,7 +534,9 @@ export default function MortgageWorkspace({
             <strong>{name}</strong>
             {view?.loan
               ? `, ${view.loan.annualRate}% fixed, ${money(
-                  view.loan.monthlyPayment ?? view.analysis?.monthlyPayment ?? 0,
+                  view.loan.monthlyPayment ??
+                    view.analysis?.monthlyPayment ??
+                    0,
                   2,
                 )} a month${
                   view.loan.monthlyEscrow
@@ -509,6 +546,7 @@ export default function MortgageWorkspace({
               : ", enter your loan to start planning"}
           </p>
         </div>
+        <PageIllustration page={"mortgage"} />
         <div className="heading-actions">
           {view?.loan && (
             <button
@@ -564,6 +602,9 @@ export default function MortgageWorkspace({
           )}
         </div>
       )}
+      {view?.loan && !view.supportsActualPaymentDates && (
+        <p className="error-message" role="status">Restart the Java backend and reload this plan to apply extra payments in the month paid.</p>
+      )}
       {view?.workbookWarning && (
         <p className="form-error" role="alert">
           {view.workbookWarning}
@@ -583,134 +624,6 @@ export default function MortgageWorkspace({
       ) : (
         view && (
           <>
-            {current && timeline && (
-              <motion.section
-                className="payoff-outlook"
-                aria-label="Payoff outlook"
-                {...rise(0.04)}
-              >
-                <div className="payoff-outlook-main">
-                  <p className="payoff-outlook-label">Debt-free by</p>
-                  <strong className="payoff-outlook-date">
-                    {shortDate(current.accelerated.payoffDate)}
-                  </strong>
-                  <p className="payoff-outlook-gain">
-                    {current.monthsSaved > 0 ? (
-                      <>
-                        <span className="payoff-sooner">
-                          <CheckCircle2 size={13} aria-hidden="true" />
-                          {yearsMonths(current.monthsSaved)} sooner
-                        </span>
-                        than the standard payoff in{" "}
-                        {shortMonth(current.baseline.payoffDate)}
-                      </>
-                    ) : (
-                      "Your payoff date with the payments entered. Add extra principal to bring it closer."
-                    )}
-                  </p>
-                  <div
-                    className="payoff-timeline"
-                    role="img"
-                    aria-label={`Timeline from the loan start in ${shortMonth(loanStart)} to the standard payoff in ${shortMonth(current.baseline.payoffDate)}. Today is ${shortMonth(todayIso)}. With extra payments the loan ends in ${shortMonth(current.accelerated.payoffDate)}.`}
-                  >
-                    <div className="payoff-timeline-bar">
-                      <AnimatedBar percent={timeline.paid} color="#ffffff3a" />
-                      <AnimatedBar
-                        percent={timeline.remaining}
-                        color="linear-gradient(90deg, #4263eb, #93a6fb)"
-                      />
-                      <AnimatedBar
-                        percent={timeline.saved}
-                        color="repeating-linear-gradient(135deg, #5bd0b4 0 4px, #2f8f78 4px 8px)"
-                      />
-                    </div>
-                    <i
-                      className="payoff-tick today"
-                      style={{ left: `${timeline.todayPos}%` }}
-                      aria-hidden="true"
-                    />
-                    {current.monthsSaved > 0 && (
-                      <i
-                        className="payoff-tick payoff"
-                        style={{ left: `${timeline.accPos}%` }}
-                        aria-hidden="true"
-                      />
-                    )}
-                    {timeline.todayPos > 12 && (
-                      <span className="payoff-lab start" aria-hidden="true">
-                        <b>{shortMonth(loanStart)}</b>Loan start
-                      </span>
-                    )}
-                    <span
-                      className="payoff-lab today"
-                      style={{ left: `${timeline.todayPos}%` }}
-                      aria-hidden="true"
-                    >
-                      <b>Today</b>
-                      {shortMonth(todayIso)}
-                    </span>
-                    {current.monthsSaved > 0 && timeline.accPos < 86 && (
-                      <span
-                        className="payoff-lab payoff"
-                        style={{ left: `${timeline.accPos}%` }}
-                        aria-hidden="true"
-                      >
-                        <b>{shortMonth(current.accelerated.payoffDate)}</b>
-                        With extra principal
-                      </span>
-                    )}
-                    <span className="payoff-lab end" aria-hidden="true">
-                      <b>{shortMonth(current.baseline.payoffDate)}</b>
-                      {current.monthsSaved > 0 ? "Standard payoff" : "Payoff"}
-                    </span>
-                  </div>
-                </div>
-                <dl className="payoff-outlook-stats">
-                  <div>
-                    <dt>Interest saved</dt>
-                    <dd className="mint">
-                      <AnimatedNumber
-                        value={current.interestSaved}
-                        format={(n) => money(n, 2)}
-                      />
-                    </dd>
-                    <small>Future interest avoided</small>
-                  </div>
-                  <div>
-                    <dt>Extra principal applied</dt>
-                    <dd>
-                      <AnimatedNumber
-                        value={current.accelerated.extraPrincipal}
-                        format={(n) => money(n, 0)}
-                      />
-                    </dd>
-                    <small>{extraNote}</small>
-                  </div>
-                  <div>
-                    <dt>Payments left</dt>
-                    <dd>
-                      <AnimatedNumber
-                        value={current.accelerated.months}
-                        format={(n) => String(Math.round(n))}
-                      />
-                    </dd>
-                    <small>{yearsMonths(current.accelerated.months)}</small>
-                  </div>
-                  <div>
-                    <dt>Total interest</dt>
-                    <dd>
-                      <AnimatedNumber
-                        value={current.accelerated.interest}
-                        format={(n) => money(n, 0)}
-                      />
-                    </dd>
-                    <small>
-                      instead of {money(current.baseline.interest, 0)}
-                    </small>
-                  </div>
-                </dl>
-              </motion.section>
-            )}
             <motion.div
               className={`mortgage-layout ${analysis ? "has-analysis" : ""}`}
               {...rise(0.1)}
@@ -725,13 +638,13 @@ export default function MortgageWorkspace({
                     ref={detailsRef}
                   >
                     <span>
-                      <House size={20} />
+                      <img src="/illustrations/goal-home.png" alt="" width="46" height="46" />
                     </span>
                     <div>
                       <h2 id="mortgage-details-title">Your mortgage details</h2>
                       <p>
                         {detailsLocked
-                          ? "Saved from your latest statement"
+                          ? "Saved mortgage details"
                           : "Use the principal balance from your latest statement."}
                       </p>
                     </div>
@@ -767,9 +680,11 @@ export default function MortgageWorkspace({
                     <div className="loan-summary" id="mortgage-detail-fields">
                       <div className="loan-tiles">
                         <div className="loan-tile">
-                          <span>Balance</span>
+                          <span>Starting balance</span>
                           <strong>{money(view.loan.balance, 0)}</strong>
-                          <small>as of {shortDate(view.loan.balanceDate)}</small>
+                          <small>
+                            as of {shortDate(view.loan.balanceDate)}
+                          </small>
                         </div>
                         <div className="loan-tile">
                           <span>Rate</span>
@@ -799,7 +714,7 @@ export default function MortgageWorkspace({
                         </div>
                       </div>
                       <p className="mortgage-save-hint">
-                        From your latest statement.{" "}
+                        Original starting balance.{" "}
                         <button
                           type="button"
                           className="text-link"
@@ -928,7 +843,7 @@ export default function MortgageWorkspace({
                   )}
                   <div className="mortgage-section-title extra-title">
                     <span>
-                      <Sparkles size={20} />
+                      <img src="/illustrations/snapshot-balances.png" alt="" width="46" height="46" />
                     </span>
                     <div>
                       <h2>What if you pay a little more?</h2>
@@ -997,18 +912,150 @@ export default function MortgageWorkspace({
                 {view.loan && view.analysis && (
                   <HomeSaleCalculator
                     key={profileId}
-                    view={view}
-                    disabled={busy || conflict}
+                    view={{ ...view, analysis: current }}
+                    disabled={busy || conflict || resultsStale}
                     onSave={saveHomeSale}
                   />
                 )}
               </div>
               <div className="mortgage-results">
+            {current && timeline && (
+              <motion.section
+                className="payoff-outlook"
+                aria-label="Payoff outlook"
+                {...rise(0.04)}
+              >
+                <div className="payoff-outlook-main">
+                  <img className="mortgage-finish-art" src="/illustrations/goal-home.png" alt="" width="110" height="110" />
+                  <p className="payoff-outlook-label">Debt-free by</p>
+                  {resultsStale && <p role="status">Last calculated estimate · updating after valid changes</p>}
+                  <strong className="payoff-outlook-date">
+                    {shortDate(current.accelerated.payoffDate)}
+                  </strong>
+                  <p className="payoff-outlook-gain">
+                    {current.monthsSaved > 0 ? (
+                      <>
+                        <span className="payoff-sooner">
+                          <CheckCircle2 size={13} aria-hidden="true" />
+                          {yearsMonths(current.monthsSaved)} sooner
+                        </span>
+                        than the standard payoff in{" "}
+                        {shortMonth(current.baseline.payoffDate)}
+                      </>
+                    ) : (
+                      "Your payoff date with the payments entered. Add extra principal to bring it closer."
+                    )}
+                  </p>
+                  <div
+                    className="payoff-timeline"
+                    role="img"
+                    aria-label={`Timeline from the loan start in ${shortMonth(loanStart)} to the standard payoff in ${shortMonth(current.baseline.payoffDate)}. Today is ${shortMonth(todayIso)}. With extra payments the loan ends in ${shortMonth(current.accelerated.payoffDate)}.`}
+                  >
+                    <div className="payoff-timeline-bar">
+                      <AnimatedBar percent={timeline.paid} color="#ffffff3a" />
+                      <AnimatedBar
+                        percent={timeline.remaining}
+                        color="linear-gradient(90deg, #4263eb, #93a6fb)"
+                      />
+                      <AnimatedBar
+                        percent={timeline.saved}
+                        color="repeating-linear-gradient(135deg, #5bd0b4 0 4px, #2f8f78 4px 8px)"
+                      />
+                    </div>
+                    <i
+                      className="payoff-tick today"
+                      style={{ left: `${timeline.todayPos}%` }}
+                      aria-hidden="true"
+                    />
+                    {current.monthsSaved > 0 && (
+                      <i
+                        className="payoff-tick payoff"
+                        style={{ left: `${timeline.accPos}%` }}
+                        aria-hidden="true"
+                      />
+                    )}
+                    {timeline.todayPos > 12 && (
+                      <span className="payoff-lab start" aria-hidden="true">
+                        <b>{shortMonth(loanStart)}</b>Loan start
+                      </span>
+                    )}
+                    <span
+                      className="payoff-lab today"
+                      style={{ left: `${timeline.todayPos}%` }}
+                      aria-hidden="true"
+                    >
+                      <b>Today</b>
+                      {shortMonth(todayIso)}
+                    </span>
+                    {current.monthsSaved > 0 && timeline.accPos < 86 && (
+                      <span
+                        className="payoff-lab payoff"
+                        style={{ left: `${timeline.accPos}%` }}
+                        aria-hidden="true"
+                      >
+                        <b>{shortMonth(current.accelerated.payoffDate)}</b>
+                        With extra principal
+                      </span>
+                    )}
+                    <span className="payoff-lab end" aria-hidden="true">
+                      <b>{shortMonth(current.baseline.payoffDate)}</b>
+                      {current.monthsSaved > 0 ? "Standard payoff" : "Payoff"}
+                    </span>
+                  </div>
+                </div>
+                <dl className="payoff-outlook-stats">
+                  <div>
+                    <MortgageMetricArt src="/illustrations/mortgage-metric-saved.png" label="Interest saved" style="save" /><dt>Interest saved</dt>
+                    <dd className="mint">
+                      <AnimatedNumber
+                        value={current.interestSaved}
+                        format={(n) => money(n, 2)}
+                      />
+                    </dd>
+                    <small>Future interest avoided</small>
+                  </div>
+                  <div>
+                    <MortgageMetricArt src="/illustrations/mortgage-metric-principal.png" label="Extra principal applied" style="principal" /><dt>Extra principal applied</dt>
+                    <dd>
+                      <AnimatedNumber
+                        value={current.accelerated.extraPrincipal}
+                        format={(n) => money(n, 0)}
+                      />
+                    </dd>
+                    <small>{extraNote}</small>
+                  </div>
+                  <div>
+                    <MortgageMetricArt src="/illustrations/mortgage-metric-remaining.png" label="Payments left" style="calendar" /><dt>Payments left</dt>
+                    <dd>
+                      <AnimatedNumber
+                        value={current.accelerated.months}
+                        format={(n) => String(Math.round(n))}
+                      />
+                    </dd>
+                    <small>{yearsMonths(current.accelerated.months)}</small>
+                  </div>
+                  <div>
+                    <MortgageMetricArt src="/illustrations/mortgage-metric-interest.png" label="Total interest" style="interest" /><dt>Total interest</dt>
+                    <dd>
+                      <AnimatedNumber
+                        value={current.accelerated.interest}
+                        format={(n) => money(n, 0)}
+                      />
+                    </dd>
+                    <small>
+                      instead of {money(current.baseline.interest, 0)}
+                    </small>
+                  </div>
+                </dl>
+              </motion.section>
+            )}
+
                 <OneTimePayments
+                  hasMonthlyOverrides={draft.extraPrincipalOverrides.length > 0}
                   key={profileId}
                   payments={draft.oneTimePayments}
                   balanceDate={draft.balanceDate}
-                  analysis={current}
+                  analysis={resultsStale ? null : current}
                   disabled={busy}
                   supported={!!view.supportsDatedPayments}
                   canCalculate={
@@ -1021,15 +1068,14 @@ export default function MortgageWorkspace({
                   }
                   dirty={dirty}
                   revision={view.revision}
-                  onChange={(payments) => change("oneTimePayments", payments)}
+                  onChange={(payments) => {
+                    setDraft(previous => ({ ...previous, oneTimePayments: payments,
+                      extraPrincipalOverrides: syncExtraPrincipalTotals(previous.oneTimePayments, payments, previous.extraPrincipalOverrides),
+                    }));
+                    setStatus("");
+                  }}
                 />
-                {current ? (
-                  <MortgageBalanceChart
-                    key={`${profileId}:${analyzedInput}`}
-                    loan={input.loan}
-                    analysis={current}
-                  />
-                ) : (
+                {current ? null : (
                   <div className="mortgage-empty panel">
                     <div>
                       <House size={36} />
@@ -1060,20 +1106,28 @@ export default function MortgageWorkspace({
               </div>
             </motion.div>
             <motion.div {...rise(0.16)}>
-            <EscrowPlanner
-              defaultAmount={draft.monthlyEscrow}
-              startDate={draft.startDate}
-              balanceDate={draft.balanceDate}
-              entries={draft.escrowChanges}
-              projection={current?.housing}
-              monthlyHousingPayment={current?.monthlyHousingPayment}
-              payments={current?.accelerated.payments}
-              disabled={busy}
-              supported={!!view.supportsMonthlyEscrow}
-              conflict={conflict}
-              dirty={dirty}
-              onChange={(entries) => change("escrowChanges", entries)}
-            />
+              <EscrowPlanner
+                defaultAmount={draft.monthlyEscrow}
+                snapshotPayment={view.loan?.paymentMode === "PAYMENT" && view.loan.monthlyPayment != null
+                  ? { month: view.loan.balanceDate.slice(0, 7), amount: view.loan.monthlyPayment }
+                  : undefined}
+                startDate={draft.startDate}
+                balanceDate={draft.balanceDate}
+                entries={draft.escrowChanges}
+                principalEntries={draft.extraPrincipalOverrides}
+                principalSupported={!!view.supportsMonthlyPrincipal && !!view.supportsActualPaymentDates}
+                onPrincipalChange={(entries) =>
+                  change("extraPrincipalOverrides", entries)
+                }
+                projection={resultsStale ? undefined : current?.housing}
+                monthlyHousingPayment={current?.monthlyHousingPayment}
+                payments={resultsStale ? undefined : current?.accelerated.payments}
+                disabled={busy}
+                supported={!!view.supportsMonthlyEscrow}
+                conflict={conflict}
+                dirty={dirty}
+                onChange={(entries) => change("escrowChanges", entries)}
+              />
             </motion.div>
             <motion.section className="panel home-improvements" {...rise(0.22)}>
               <div className="panel-heading">
@@ -1286,7 +1340,7 @@ export default function MortgageWorkspace({
               {(
                 current?.notes || [
                   "Fixed-rate mortgage with monthly payments. The outstanding balance is entered after a regular payment, with the next full payment one month later.",
-                  "Extra payments go to principal on the selected monthly due date. Taxes, insurance, fees, prepayment penalties, and home improvement costs do not affect the payoff calculation.",
+                  "Dated extra payments reduce principal on the entered date. Undated monthly totals apply at month-end. Taxes, insurance, fees, prepayment penalties, and home improvement costs do not affect the payoff calculation.",
                   "The start date records when the mortgage began. We calculate future interest from your balance date, not historical interest.",
                 ]
               ).map((note) => (

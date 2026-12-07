@@ -14,42 +14,35 @@ import {
   BarChart3,
   Building2,
   CalendarDays,
-  CalendarPlus,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
-  Database,
   FileSpreadsheet,
-  House,
   LayoutDashboard,
-  Layers3,
   LoaderCircle,
   Moon,
   Sun,
   Pencil,
+  PanelLeftClose,
+  PanelLeftOpen,
   PiggyBank,
   Plus,
   RefreshCw,
   Search,
   ShieldCheck,
   SlidersHorizontal,
-  Sparkles,
   Target,
   Trash2,
-  TrendingUp,
   Wallet,
   X,
 } from "lucide-react";
 import { api, ApiError } from "./api";
 import {
   ACCOUNT,
-  annualSeries,
-  budgetSourceLabel,
   categoryMap,
-  categorySpending,
   cents,
   DEFAULT_BUDGET_CATEGORIES,
   visibleBudgetCategories,
@@ -73,22 +66,43 @@ import type {
   TransactionType,
   YearLedger,
 } from "./types";
-import { CashflowChart, Sparkline, SpendingDonut } from "./Charts";
 
 import ProfileManager, { profileInitials } from "./ProfileManager";
 import MortgageWorkspace from "./MortgageWorkspace";
+import OverviewVisuals from "./OverviewVisuals";
+import MonthPicker from "./MonthPicker";
+import PageIllustration from "./PageIllustration";
+import PlanningWorkspace from "./PlanningWorkspace";
+import { AccountsWorkspace, MonthlyBudgetExtras, OverviewExtras, CategoryPlanBadge } from "./WorkspaceExtras";
+import FinanceWorkspace, { isFinanceView } from "./FinanceWorkspace";
+import type { FinanceView } from "./FinanceWorkspace";
+import { pathToView, viewToPath } from "./routes";
 import CategoryManager from "./CategoryManager";
+import MerchantEditor from "./MerchantEditor";
+import { knownMerchants, loadMerchantSettings, merchantResolver } from "./merchants";
 import { useTheme } from "./theme";
+
+
 import { AnimatePresence, motion } from "motion/react";
 import {
-  AnimatedBar,
   AnimatedNumber,
   easeOut,
   navSpring,
   riseIn,
   staggerGroup,
 } from "./motion";
-const INCOME_CATEGORIES = ["SALARY", "FREELANCE", "OTHER_INCOME"];
+const primaryNavigation = [
+  { id: "overview", label: "Overview", mobileLabel: "Overview", icon: LayoutDashboard },
+  { id: "budgets", label: "Budget", mobileLabel: "Budget", icon: Wallet },
+  { id: "transactions", label: "Transactions", mobileLabel: "Activity", icon: ArrowRight },
+  { id: "accounts", label: "Accounts", mobileLabel: "Accounts", icon: Building2 },
+  { id: "goals", label: "Goals & debt", mobileLabel: "Goals & debt", icon: Target },
+] as const;
+function pushPath(path: string) {
+  if (path !== window.location.pathname) window.history.pushState(null, "", path);
+}
+
+
 
 const today = new Date();
 type DialogState =
@@ -191,6 +205,18 @@ function TransactionForm({
   const CATEGORY = categoryMap(categories);
   const active = categories.filter((c) => c.active);
   const [amount, setAmount] = useState(String(transaction?.amount ?? ""));
+  const [description, setDescription] = useState(transaction?.description ?? "");
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  useEffect(() => {
+    if (description.trim().length < 2) { setSuggestions([]); return; }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void api.merchants(description.trim(), controller.signal).then(rows => {
+        if (!controller.signal.aborted) setSuggestions([...new Set(rows.slice(0, 12).map(row => row.name))]);
+      }).catch(() => { if (!controller.signal.aborted) setSuggestions([]); });
+    }, 180);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [description]);
   const [type, setType] = useState<TransactionType>(
     transaction?.type || (active.length ? "EXPENSE" : "INCOME"),
   );
@@ -218,7 +244,10 @@ function TransactionForm({
     onSave(
       {
         type,
-        description: String(f.get("description")).trim(),
+        description: description.trim(),
+        notes: String(f.get("notes")).trim(),
+        tags: String(f.get("tags")).trim(),
+        reviewed: transaction?.reviewed ?? false,
         amount: Number(f.get("amount")),
         category,
         account: f.get("account") as Account,
@@ -264,7 +293,9 @@ function TransactionForm({
         <input
           autoFocus
           name="description"
-          defaultValue={transaction?.description}
+          list={type === "EXPENSE" ? "merchant-suggestions" : undefined}
+          value={description}
+          onChange={event => setDescription(event.target.value)}
           required
           maxLength={120}
           placeholder="What was this transaction for?"
@@ -359,6 +390,14 @@ function TransactionForm({
           </select>
         </label>
       </div>
+      <datalist id="merchant-suggestions">{suggestions.map(name => <option key={name} value={name} />)}</datalist>
+      <details className="transaction-details" open={!!(transaction?.notes || transaction?.tags) || undefined}>
+        <summary>Notes and tags</summary>
+        <div className="planning-fields">
+          <label className="field">Notes<textarea name="notes" maxLength={1000} defaultValue={transaction?.notes} /></label>
+          <label className="field">Tags<input name="tags" maxLength={200} placeholder="Comma-separated tags" defaultValue={transaction?.tags} /></label>
+        </div>
+      </details>
       {error && (
         <p className="form-error" role="alert">
           <CircleAlert size={17} />
@@ -465,9 +504,16 @@ function BudgetForm({
       <div className="budget-savings-preview">
         <span>
           <PiggyBank size={17} />
-          Savings <small>Income not assigned to budgets</small>
+          Projected savings <small>Income minus planned category budgets</small>
         </span>
         <strong>{money(preview.savings, 2)}</strong>
+      </div>
+      <div className={`budget-savings-preview ${preview.balance < 0 ? "is-shortfall" : ""}`}>
+        <span>
+          <PiggyBank size={17} />
+          Actual savings <small>Net cash flow: income minus recorded expenses</small>
+        </span>
+        <strong>{money(preview.balance, 2)}</strong>
       </div>
       {preview.budgetShortfall > 0 && (
         <p className="budget-plan-warning">
@@ -529,7 +575,7 @@ function SpendingCalendar({
       <div className="panel-heading">
         <div>
           <h2>Spending calendar</h2>
-          <p>Hover a day to see its entries</p>
+          <p>Daily spending at a glance</p>
         </div>
         <span className="quiet-badge">
           <CalendarDays size={14} />
@@ -568,7 +614,7 @@ function SpendingCalendar({
               aria-label={`${MONTHS[month.number - 1]} ${i + 1}, ${description}`}
               style={{
                 background: amount
-                  ? `rgba(${amount < 0 ? "20,130,108" : "66,99,235"},${intensity})`
+                  ? `rgba(${amount < 0 ? "20,130,108" : "22,125,99"},${intensity})`
                   : "var(--surface-muted, #f5f7fb)",
               }}
             >
@@ -599,7 +645,7 @@ function SpendingCalendar({
         <div className="heat-legend">
           <span>Less</span>
           {[0.08, 0.25, 0.5, 0.75, 1].map((v) => (
-            <i key={v} style={{ background: `rgba(66,99,235,${v})` }} />
+            <i key={v} style={{ background: `rgba(22,125,99,${v})` }} />
           ))}
           <span>More</span>
         </div>
@@ -609,16 +655,15 @@ function SpendingCalendar({
 }
 
 function Transactions({
+  profileId,
   categories,
   month,
   year,
-  busy,
-  quickError,
   onAdd,
-  onQuickAdd,
   onEdit,
   onDelete,
 }: {
+  profileId: string;
   categories: BudgetCategory[];
   month: MonthLedger;
   year: number;
@@ -628,51 +673,33 @@ function Transactions({
   onQuickAdd: (draft: TransactionDraft) => Promise<boolean>;
   onEdit: (t: Transaction) => void;
   onDelete: (t: Transaction) => void;
+  deleted: Transaction[];
+  onRestore: (transaction: Transaction) => void;
 }) {
-  const CATEGORY = categoryMap(categories);
-  const activeCategories = categories.filter((c) => c.active);
-  const defaultDate = () => {
-    const day =
-      year === today.getFullYear() && month.number === today.getMonth() + 1
-        ? today.getDate()
-        : 1;
-    return `${year}-${String(month.number).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-  };
-  const [quickDescription, setQuickDescription] = useState(""),
-    [quickAmount, setQuickAmount] = useState(""),
-    [quickCategory, setQuickCategory] = useState(
-      activeCategories[0]?.id ?? "SALARY",
-    ),
-    [quickDate, setQuickDate] = useState(defaultDate),
-    [quickHint, setQuickHint] = useState("");
+  const [categoryLens, setCategoryLens] = useState("all");
+  useEffect(() => setCategoryLens("all"), [month.number, year]);
+  const [merchants, setMerchants] = useState(() => loadMerchantSettings(profileId));
+  const [catalog, setCatalog] = useState(knownMerchants);
+  const [merchantBusy, setMerchantBusy] = useState(false);
+  const resolveMerchant = useMemo(() => merchantResolver(catalog), [catalog]);
   useEffect(() => {
-    setQuickDate(defaultDate());
-    setQuickHint("");
-    // The default date follows the month being viewed.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [month.number, year]);
-  async function quickAdd(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const amount = Number(quickAmount);
-    if (!amount) {
-      setQuickHint("Enter a non-zero amount. A negative expense is a refund.");
-      return;
-    }
-    setQuickHint("");
-    const income = INCOME_CATEGORIES.includes(quickCategory);
-    const saved = await onQuickAdd({
-      type: income ? "INCOME" : "EXPENSE",
-      description: quickDescription.trim(),
-      amount: income ? Math.abs(amount) : amount,
-      category: quickCategory,
-      account: "CHECKING",
-      date: quickDate,
-    });
-    if (saved) {
-      setQuickDescription("");
-      setQuickAmount("");
-    }
-  }
+    const controller = new AbortController();
+    void api.merchants("", controller.signal).then(rows => {
+      if (!controller.signal.aborted) setCatalog(rows);
+    }).catch(() => { /* Keep bundled recognition available on older backends. */ });
+    void api.merchantSettings(profileId, controller.signal).then(async saved => {
+      if (controller.signal.aborted) return;
+      const legacy = loadMerchantSettings(profileId);
+      if (saved.revision === 0 && (legacy.custom.length || Object.keys(legacy.aliases).length || Object.keys(legacy.transactions).length)) {
+        try { saved = await api.saveMerchantSettings(profileId, legacy); }
+        catch { return; }
+      }
+      if (!controller.signal.aborted) setMerchants(saved);
+    }).catch(() => { /* Existing local preferences remain readable. */ });
+    return () => controller.abort();
+  }, [profileId]);
+  const [merchantTransaction, setMerchantTransaction] = useState<Transaction | null>(null);
+  const CATEGORY = categoryMap(categories);
   const [query, setQuery] = useState(""),
     [filter, setFilter] = useState("ALL"),
     [sort, setSort] = useState<"newest" | "oldest" | "amount">("newest"),
@@ -686,11 +713,13 @@ function Transactions({
         filter,
         sort,
         categories,
-      ),
-    [month, deferredQuery, filter, sort, categories],
+        (transaction) => resolveMerchant(transaction, merchants)?.name,
+      ).filter(transaction => (categoryLens === "all" || transaction.category === categoryLens)),
+    [month, deferredQuery, filter, sort, categories, merchants, resolveMerchant, categoryLens],
   );
-  useEffect(() => setPage(1), [query, filter, sort, month.number, year]);
+  useEffect(() => setPage(1), [query, filter, sort, month.number, year, categoryLens]);
   const PAGE = 10;
+  const lensCategories = [...new Set(month.transactions.map(t => t.category))].map(id => ({ id, label: CATEGORY[id]?.label ?? id, count: month.transactions.filter(t => t.category === id).length })).sort((a,b) => b.count-a.count);
   const pages = Math.max(1, Math.ceil(rows.length / PAGE)),
     current = Math.min(page, pages),
     visible = rows.slice((current - 1) * PAGE, current * PAGE);
@@ -705,40 +734,17 @@ function Transactions({
   );
   return (
     <motion.section
-      className="panel transactions-panel"
+      className={`panel transactions-panel transaction-studio glass-stream stream-clean category-studio restored-category-studio`}
       id="transactions"
       variants={riseIn}
     >
-      <div className="panel-heading">
-        <div>
-          <h2>
-            Transaction activity{" "}
-            <span className="count-pill">{month.transactions.length}</span>
-          </h2>
-          <p>Grouped by day, newest first</p>
-        </div>
-        <button className="text-button" onClick={onAdd}>
-          <Plus size={16} />
-          Add transaction
-        </button>
+      <div className="category-studio-lenses" role="group" aria-label="Filter by category">
+        <button type="button" aria-pressed={categoryLens === "all"} onClick={()=>setCategoryLens("all")}><img src="/illustrations/snapshot-recent.png" alt="" width="44" height="44" /><span>All activity<small>{month.transactions.length} entries</small></span></button>
+        {lensCategories.slice(0,3).map(c=><button type="button" key={c.id} aria-pressed={categoryLens===c.id} onClick={()=>setCategoryLens(c.id)}><CategoryPlanBadge name={c.label} /><span>{c.label}<small>{c.count} entries</small></span></button>)}
       </div>
       <div className="transaction-toolbar">
-        <div className="table-tabs" aria-label="Transaction type filter">
-          {["ALL", "EXPENSE", "INCOME"].map((value) => (
-            <button
-              key={value}
-              aria-pressed={filter === value}
-              className={filter === value ? "active" : ""}
-              onClick={() => setFilter(value)}
-            >
-              {value === "ALL"
-                ? "All transactions"
-                : value === "EXPENSE"
-                  ? "Expenses"
-                  : "Income"}
-            </button>
-          ))}
-        </div>
+        <select aria-label="Transaction type" value={filter} onChange={event=>setFilter(event.target.value)}><option value="ALL">All activity</option><option value="EXPENSE">Expenses</option><option value="INCOME">Income</option></select>
+        <select aria-label="Transaction category" value={categoryLens} onChange={event=>setCategoryLens(event.target.value)}><option value="all">All categories</option>{lensCategories.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select>
         <div className="table-tools">
           <label className="search-input">
             <Search size={16} />
@@ -768,77 +774,11 @@ function Transactions({
           </label>
         </div>
       </div>
-      <form className="quick-add" aria-label="Quick add" onSubmit={quickAdd}>
-        <label>
-          Description
-          <input
-            required
-            maxLength={120}
-            placeholder="What was this for?"
-            value={quickDescription}
-            onChange={(e) => setQuickDescription(e.target.value)}
-            disabled={busy}
-          />
-        </label>
-        <label>
-          Category
-          <select
-            value={quickCategory}
-            onChange={(e) => setQuickCategory(e.target.value)}
-            disabled={busy}
-          >
-            {activeCategories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.label}
-              </option>
-            ))}
-            {INCOME_CATEGORIES.map((id) => (
-              <option key={id} value={id}>
-                {CATEGORY[id].label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Amount
-          <input
-            required
-            type="number"
-            step="0.01"
-            inputMode="decimal"
-            placeholder="0.00"
-            value={quickAmount}
-            onChange={(e) => setQuickAmount(e.target.value)}
-            disabled={busy}
-          />
-        </label>
-        <label>
-          Date
-          <input
-            required
-            type="date"
-            min={`${year}-01-01`}
-            max={`${year}-12-31`}
-            value={quickDate}
-            onChange={(e) => setQuickDate(e.target.value)}
-            disabled={busy}
-          />
-        </label>
-        <button className="primary-button" disabled={busy}>
-          {busy ? <LoaderCircle size={16} className="spin" /> : <Plus size={16} />}
-          Add
-        </button>
-        {(quickHint || quickError) && (
-          <p className="quick-add-error" role="alert">
-            {quickHint || quickError}
-          </p>
-        )}
-      </form>
       <div className="table-scroll">
         <table>
           <thead>
             <tr>
-              <th>Transaction</th>
+              <th className="stream-date-heading">Date</th><th>Transaction</th>
               <th>Category</th>
               <th>Account</th>
               <th className="text-right">Amount</th>
@@ -853,21 +793,25 @@ function Transactions({
             animate={{ opacity: 1 }}
             transition={{ duration: 0.25 }}
           >
-            {groups.map((group) => [
-              <tr className="day-row" key={`day-${group.date}`}>
-                <td colSpan={5}>
-                  {new Date(`${group.date}T12:00:00`).toLocaleDateString(
-                    "en-US",
-                    { weekday: "short", month: "short", day: "numeric" },
-                  )}
+            {groups.flatMap((group) => group.rows.map((t, rowIndex) => {
+              const merchant = resolveMerchant(t, merchants);
+              return (
+              <tr key={t.id} className={`transaction-studio-row `}>
+                <td className={`stream-date-cell ${rowIndex === 0 ? "stream-date-start" : ""}`}>
+                  <span className="studio-date-stamp">
+                    <small>{new Date(`${group.date}T12:00:00`).toLocaleDateString("en-US", { month: "short" })}</small>
+                    <strong>{new Date(`${group.date}T12:00:00`).getDate()}</strong>
+
+                  </span>
                 </td>
-              </tr>,
-              ...group.rows.map((t) => (
-              <tr key={t.id}>
                 <td>
                   <div className="merchant">
-                    <span
-                      className="merchant-icon"
+                    <button
+                      type="button"
+                      className="merchant-icon merchant-match-button"
+                      title="Change merchant"
+                      aria-label={`Change merchant for ${t.description}`}
+                      onClick={() => setMerchantTransaction(t)}
                       style={{
                         background: `${CATEGORY[t.category].color}12`,
                         color: CATEGORY[t.category].color,
@@ -876,18 +820,13 @@ function Transactions({
                       {t.type === "INCOME" ? (
                         <ArrowDownLeft size={20} />
                       ) : (
-                        t.description.slice(0, 1).toUpperCase()
+                        (merchant?.name || t.description).slice(0, 1).toUpperCase()
                       )}
-                    </span>
+                      {merchant?.logo && <img key={merchant.logo} src={merchant.logo} alt="" onError={event => { event.currentTarget.style.display = "none"; }} />}
+                    </button>
                     <div>
-                      <strong>{t.description}</strong>
-                      <span>
-                        {t.type === "INCOME"
-                          ? "Money received"
-                          : isRefund(t)
-                            ? "Refund"
-                            : "Payment"}
-                      </span>
+                      <strong>{merchant?.name ?? t.description}</strong>
+                      <span className="stream-row-context">{CATEGORY[t.category].label} · {ACCOUNT[t.account]}{isRefund(t) ? " · Refund" : ""}</span>
                     </div>
                   </div>
                 </td>
@@ -913,20 +852,19 @@ function Transactions({
                       aria-label={`Edit ${t.description}`}
                       onClick={() => onEdit(t)}
                     >
-                      <Pencil size={15} />
+                      <Pencil size={14} /> Edit
                     </button>
                     <button
                       className="icon-button delete-action"
                       aria-label={`Delete ${t.description}`}
                       onClick={() => onDelete(t)}
                     >
-                      <Trash2 size={15} />
+                      <Trash2 size={14} /> Delete
                     </button>
                   </div>
                 </td>
               </tr>
-              )),
-            ])}
+              ); }))}
           </motion.tbody>
         </table>
         {!rows.length && (
@@ -951,6 +889,7 @@ function Transactions({
           </div>
         )}
       </div>
+
       <div className="table-footer">
         <span>
           {rows.length
@@ -979,6 +918,17 @@ function Transactions({
           </button>
         </div>
       </div>
+      {merchantTransaction && (
+        <Modal title="Change merchant" subtitle="Choose the name and logo shown for this transaction." busy={merchantBusy} onClose={() => setMerchantTransaction(null)}>
+          <MerchantEditor transaction={merchantTransaction} catalog={catalog} settings={merchants} onClose={() => setMerchantTransaction(null)} onSave={async next => {
+            setMerchantBusy(true);
+            try {
+              setMerchants(await api.saveMerchantSettings(profileId, next));
+              setMerchantTransaction(null);
+            } finally { setMerchantBusy(false); }
+          }} />
+        </Modal>
+      )}
     </motion.section>
   );
 }
@@ -994,10 +944,8 @@ export default function App() {
     [dialogError, setDialogError] = useState(""),
     [busy, setBusy] = useState(false),
     [dialog, setDialog] = useState<DialogState>(null),
-    [range, setRange] = useState<"six" | "year">("six"),
     [toast, setToast] = useState(""),
-    [navigation, setNavigation] = useState("overview"),
-    [hoverCategory, setHoverCategory] = useState<string | null>(null),
+    [navigation, setNavigation] = useState(() => pathToView(window.location.pathname).navigation),
     [lastSaved, setLastSaved] = useState<Date | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [profileId, setProfileId] = useState(() => {
@@ -1014,38 +962,73 @@ export default function App() {
   const loadVersion = useRef(0);
   const activeProfile = profiles.find((profile) => profile.id === profileId);
   const profileName = activeProfile?.name || "Personal";
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try { return localStorage.getItem("hisabo.sidebarCollapsed") === "true"; }
+    catch { return false; }
+  });
+  function toggleSidebar() {
+    setSidebarCollapsed(previous => {
+      try { localStorage.setItem("hisabo.sidebarCollapsed", String(!previous)); } catch { /* Optional preference. */ }
+      return !previous;
+    });
+  }
   const [mortgageBusy, setMortgageBusy] = useState(false);
-  const [workspaceView, setWorkspaceView] = useState<"budget" | "mortgage">(
-    "budget",
+  const [workspaceView, setWorkspaceView] = useState<"budget" | "mortgage" | "debt" | "goals" | "accounts" | FinanceView>(
+    () => pathToView(window.location.pathname).workspaceView,
   );
   const isMortgage = activeProfile?.template === "MORTGAGE";
   const showMortgage = isMortgage && workspaceView === "mortgage";
+  const showPlanning = workspaceView === "debt" || workspaceView === "goals";
+  const showAccounts = workspaceView === "accounts";
+  const showFinance = isFinanceView(workspaceView);
+  const reportView = workspaceView === "cashFlow" || workspaceView === "reports" || workspaceView === "insights";
+  const activeDestination = workspaceView === "budget" ? navigation :
+    workspaceView === "paychecks" ? "budgets" :
+    workspaceView === "accounts" || workspaceView === "investments" || workspaceView === "netWorth" ? "accounts" :
+    reportView ? "overview" : "goals";
+  const currentLabel = primaryNavigation.find(item => item.id === activeDestination)?.label ?? "Overview";
+  const localViews = activeDestination === "accounts" ? [
+    { id: "accounts", label: "Balances" },
+    { id: "investments", label: "Investments" },
+    { id: "netWorth", label: "Net worth" },
+  ] : activeDestination === "goals" ? [
+    { id: "goals", label: "Savings" },
+    { id: "debt", label: "Debt payoff" },
+    ...(isMortgage ? [{ id: "mortgage", label: "Mortgage" }] : []),
+  ] : activeDestination === "budgets" ? [
+    { id: "budgets", label: "Monthly plan" },
+    { id: "paychecks", label: "Paycheck plan" },
+  ] : reportView ? [
+    { id: "cashFlow", label: "Cash flow" },
+    { id: "reports", label: "Spending" },
+    { id: "insights", label: "Insights" },
+  ] : [];
+  const [planningBusy, setPlanningBusy] = useState(false);
+  const previousProfileId = useRef(profileId);
   useEffect(() => {
-    setWorkspaceView(
-      activeProfile?.template === "MORTGAGE" ? "mortgage" : "budget",
-    );
-  }, [profileId, activeProfile?.template]);
-  const controlsBusy = busy || profileBusy || downloading || mortgageBusy;
-  const monthsRef = useRef<HTMLDivElement>(null);
+    // Only reset on a real profile switch; the initial view comes from the URL.
+    if (previousProfileId.current === profileId) return;
+    previousProfileId.current = profileId;
+    setWorkspaceView("budget");
+    setNavigation("overview");
+  }, [profileId]);
   useEffect(() => {
-    const container = monthsRef.current;
-    if (!container) return;
-    const scroll = () => {
-      const active = container.querySelector<HTMLElement>(
-        '[aria-selected="true"]',
-      );
-      if (active) {
-        container.scrollLeft =
-          active.offsetLeft -
-          container.clientWidth / 2 +
-          active.clientWidth / 2;
-      }
+    const onPopState = () => {
+      const view = pathToView(window.location.pathname);
+      setNavigation(view.navigation);
+      setWorkspaceView(view.workspaceView);
+      window.scrollTo(0, 0);
     };
-    const observer = new ResizeObserver(scroll);
-    observer.observe(container);
-    scroll();
-    return () => observer.disconnect();
-  }, [month]);
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+  useEffect(() => {
+    // Keep the URL honest when state changes without going through navigate().
+    const path = viewToPath(navigation, workspaceView);
+    if (path !== window.location.pathname) window.history.replaceState(null, "", path);
+  }, [navigation, workspaceView]);
+  const controlsBusy = busy || profileBusy || downloading || mortgageBusy || planningBusy;
+
   const load = useCallback(
     async (signal?: AbortSignal) => {
       const version = ++loadVersion.current;
@@ -1191,89 +1174,23 @@ export default function App() {
       setBusy(false);
     }
   }
+  function saveLedgerTransaction(draft: TransactionDraft, id?: string) {
+    if (!ledger) return Promise.resolve(false);
+    const duplicate = ledger.months.some(month => month.transactions.some(existing =>
+      existing.id !== id && existing.date === draft.date && existing.type === draft.type &&
+      existing.account === draft.account && cents(existing.amount) === cents(draft.amount) &&
+      existing.description.trim().toLowerCase() === draft.description.trim().toLowerCase(),
+    ));
+    if (duplicate && !window.confirm("A transaction with the same details already exists. Save this entry anyway?"))
+      return Promise.resolve(false);
+    return mutate(
+      () => api.saveTransaction(profileId, year, ledger.revision, draft, id),
+      id ? "Transaction updated and saved." : "Transaction added and saved.",
+    );
+  }
   const current = ledger?.months.find((m) => m.number === month),
-    summary = current ? summarize(current) : null,
-    series = ledger ? annualSeries(ledger) : [],
-    yearOptions = [
-      ...new Set([
-        ...years,
-        ...Array.from({ length: 101 }, (_, i) => 2000 + i),
-      ]),
-    ].sort((a, b) => b - a);
+    summary = current ? summarize(current) : null;
   const categories = ledger?.categories?.entries ?? DEFAULT_BUDGET_CATEGORIES;
-  const CATEGORY = categoryMap(categories);
-  const expenses = current
-    ? visibleBudgetCategories(categories, current).map(({ id: c, active }) => ({
-        active,
-        category: c,
-        total: categorySpending(current, c),
-      }))
-    : [];
-  const positiveSpending = sum(expenses.map((c) => Math.max(0, c.total)));
-  const hasNetRefunds = expenses.some((c) => c.total < 0);
-  const previous =
-    ledger && month > 1 ? summarize(ledger.months[month - 2]) : null;
-  const change =
-    previous && previous.expense > 0 && summary
-      ? ((summary.expense - previous.expense) / previous.expense) * 100
-      : null;
-  const budgetUsed =
-    summary && summary.budget > 0
-      ? (summary.expense / summary.budget) * 100
-      : 0;
-  const daysInMonth = new Date(year, month, 0).getDate();
-  const monthState =
-    year < today.getFullYear() ||
-    (year === today.getFullYear() && month < today.getMonth() + 1)
-      ? "past"
-      : year === today.getFullYear() && month === today.getMonth() + 1
-        ? "current"
-        : "future";
-  const dayOfMonth =
-    monthState === "current"
-      ? today.getDate()
-      : monthState === "past"
-        ? daysInMonth
-        : 0;
-  const dayShare = (dayOfMonth / daysInMonth) * 100;
-  const pace = summary
-    ? {
-        marker: monthState === "current" ? dayShare : null,
-        text:
-          summary.expense < 0
-            ? `${money(-summary.expense, 2)} net refund this month`
-            : !summary.budget
-              ? "Set a monthly budget to get started"
-              : monthState === "current"
-                ? `${Math.round(budgetUsed)}% used by day ${dayOfMonth} of ${daysInMonth}, ${
-                    budgetUsed > dayShare + 5
-                      ? "ahead of pace"
-                      : budgetUsed < dayShare - 5
-                        ? "behind pace"
-                        : "on pace"
-                  }`
-                : monthState === "past"
-                  ? `${Math.round(budgetUsed)}% of ${money(summary.budget)} used`
-                  : `${money(summary.budget)} planned for this month`,
-      }
-    : { marker: null, text: "" };
-  const spentShare =
-    summary && summary.income > 0
-      ? Math.max(0, Math.min(100, (summary.expense / summary.income) * 100))
-      : 0;
-  const keptShare = summary && summary.income > 0 ? 100 - spentShare : 0;
-  const budgetRows = current
-    ? expenses
-        .map((e) => {
-          const limit = current.budgets[e.category] ?? 0;
-          return { ...e, limit, left: (cents(limit) - cents(e.total)) / 100 };
-        })
-        .sort((a, b) => b.left - a.left)
-    : [];
-  const hovered = hoverCategory
-    ? expenses.find((e) => e.category === hoverCategory)
-    : undefined;
-  useEffect(() => setHoverCategory(null), [month, year, profileId]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -1281,6 +1198,9 @@ export default function App() {
         dialog ||
         profilesOpen ||
         showMortgage ||
+        showPlanning ||
+        showFinance ||
+        showAccounts ||
         controlsBusy ||
         e.metaKey ||
         e.ctrlKey ||
@@ -1306,26 +1226,27 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
     // openDialog reads the latest state through closure each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dialog, profilesOpen, showMortgage, controlsBusy, loading]);
+  }, [dialog, profilesOpen, showMortgage, showPlanning, showFinance, showAccounts, controlsBusy, loading]);
   const navigate = (id: string) => {
     if (controlsBusy) return;
+    if (id === "mortgage" || id === "debt" || id === "goals" || id === "accounts" || isFinanceView(id)) {
+      pushPath(viewToPath(navigation, id));
+      setWorkspaceView(id);
+      window.scrollTo(0, 0);
+      return;
+    }
+    pushPath(viewToPath(id, "budget"));
     setWorkspaceView("budget");
     setNavigation(id);
-    if (id === "cashflow") setRange("year");
-    document.getElementById(id)?.scrollIntoView({
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "instant"
-        : "smooth",
-      block: "start",
-    });
+    window.scrollTo({ top: 0, behavior: "instant" });
   };
   return (
-    <div className="app-shell">
+    <div className={`app-shell illustrated-app ${sidebarCollapsed ? "sidebar-is-collapsed" : ""}`}>
       <aside className="sidebar">
         <a
           className="brand"
-          href="#overview"
-          onClick={() => setNavigation("overview")}
+          href={viewToPath("overview", "budget")}
+          onClick={event => { event.preventDefault(); navigate("overview"); }}
         >
           <span className="brand-mark">
             <svg
@@ -1343,7 +1264,7 @@ export default function App() {
               />
             </svg>
           </span>
-          Hisabo
+          <span className="brand-name">Hisabo</span>
         </a>
         <button
           className="workspace-switch"
@@ -1361,73 +1282,31 @@ export default function App() {
           <ChevronDown size={14} />
         </button>
         <span className="nav-label">WORKSPACE</span>
-        <nav aria-label="Main navigation">
-          {isMortgage && (
-            <button
-              className={showMortgage ? "nav-item active" : "nav-item"}
-              disabled={controlsBusy}
-              onClick={() => setWorkspaceView("mortgage")}
-            >
-              {showMortgage && (
-                <motion.span
-                  className="nav-active-bg"
-                  layoutId="nav-active"
-                  transition={navSpring}
-                />
-              )}
-              <House size={19} />
-              <span>Mortgage planner</span>
-              {showMortgage && (
-                <motion.i layoutId="nav-dot" transition={navSpring} />
-              )}
-            </button>
-          )}
-          {[
-            { id: "overview", label: "Overview", icon: LayoutDashboard },
-            { id: "transactions", label: "Transactions", icon: ArrowRight },
-            { id: "budgets", label: "Budgets", icon: Wallet },
-            { id: "cashflow", label: "Year in review", icon: BarChart3 },
-          ].map((item) => (
+        <nav id="primary-navigation" aria-label="Main navigation">
+          {primaryNavigation.map(item => (
             <button
               key={item.id}
-              className={
-                !showMortgage && navigation === item.id
-                  ? "nav-item active"
-                  : "nav-item"
-              }
+              aria-label={item.label}
+              title={item.label}
+              aria-current={activeDestination === item.id ? "page" : undefined}
+              disabled={controlsBusy}
+              className={activeDestination === item.id ? "nav-item active" : "nav-item"}
               onClick={() => navigate(item.id)}
             >
-              {!showMortgage && navigation === item.id && (
-                <motion.span
-                  className="nav-active-bg"
-                  layoutId="nav-active"
-                  transition={navSpring}
-                />
-              )}
+              {activeDestination === item.id && <motion.span className="nav-active-bg" layoutId="nav-active" transition={navSpring} />}
               <item.icon size={19} />
               <span>{item.label}</span>
-              {!showMortgage && navigation === item.id && (
-                <motion.i layoutId="nav-dot" transition={navSpring} />
-              )}
+              {activeDestination === item.id && <motion.i layoutId="nav-dot" transition={navSpring} />}
             </button>
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="ledger-card">
-            <div className="ledger-card-icon">
-              <ShieldCheck size={21} />
-            </div>
-            <strong>Your money. Your data.</strong>
-            <p>
-              One year. One ledger.
-              <br />
-              Always on your computer.
-            </p>
-            <div>
-              <Database size={13} />
-              <span>XML + Excel workbooks</span>
-            </div>
-          </div>
+          <button type="button" className="sidebar-collapse-button" onClick={toggleSidebar}
+            aria-expanded={!sidebarCollapsed} aria-controls="primary-navigation"
+            aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}>
+            {sidebarCollapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
+            <span>{sidebarCollapsed ? "Expand" : "Collapse sidebar"}</span>
+          </button>
           <div className="local-profile">
             <span className="profile-avatar">
               {profileInitials(profileName)}
@@ -1445,7 +1324,7 @@ export default function App() {
           <div className="breadcrumb">
             Workspace <ChevronRight size={14} />
             <strong>
-              {showMortgage ? "Mortgage planner" : "Financial overview"}
+              {reportView ? "Overview / Reports" : currentLabel}
             </strong>
           </div>
           <div className="topbar-right">
@@ -1453,11 +1332,10 @@ export default function App() {
               type="button"
               className="theme-toggle"
               onClick={toggleTheme}
-              aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
-              title={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+              aria-label={`Switch to ${theme === "dark" ? "light" : "Pale Sage"} theme`}
+              title={`Switch to ${theme === "dark" ? "light" : "Pale Sage"} theme`}
             >
               {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
-              <span>{theme === "dark" ? "Light" : "Dark"}</span>
             </button>
             <span className={`connection-status ${error ? "offline" : ""}`}>
               <i />
@@ -1483,25 +1361,17 @@ export default function App() {
           </div>
         </header>
         <div className="main-content" id="overview">
-          {isMortgage && (
-            <div className="profile-view-tabs" aria-label="Profile workspace">
-              <button
-                className={showMortgage ? "active" : ""}
-                disabled={controlsBusy}
-                onClick={() => setWorkspaceView("mortgage")}
-              >
-                <House size={17} />
-                Mortgage planner
-              </button>
-              <button
-                className={!showMortgage ? "active" : ""}
-                disabled={controlsBusy}
-                onClick={() => setWorkspaceView("budget")}
-              >
-                <Wallet size={17} />
-                Monthly budget
-              </button>
-            </div>
+          {localViews.length > 0 && (
+            <nav className="workspace-sections" aria-label={reportView ? "Report views" : `${currentLabel} views`}>
+              {reportView && <button type="button" disabled={controlsBusy} onClick={() => navigate("overview")}><ChevronLeft size={16} /> Overview</button>}
+              {localViews.map(item => (
+                <button key={item.id} type="button" disabled={controlsBusy}
+                  aria-current={(workspaceView === "budget" ? navigation : workspaceView) === item.id ? "page" : undefined}
+                  onClick={() => navigate(item.id)}>
+                  {item.label}
+                </button>
+              ))}
+            </nav>
           )}
           {isMortgage && (
             <div hidden={!showMortgage}>
@@ -1513,16 +1383,44 @@ export default function App() {
               />
             </div>
           )}
-          <div hidden={showMortgage}>
+          {showPlanning && activeProfile && (
+            <PlanningWorkspace
+              key={profileId + ":" + workspaceView}
+              profileId={profileId}
+              profileName={profileName}
+              mode={workspaceView}
+              onBusyChange={setPlanningBusy}
+            />
+          )}
+          {showFinance && activeProfile && (
+            <FinanceWorkspace
+              key={profileId + ":" + workspaceView}
+              mode={workspaceView}
+              profileId={profileId}
+              profileName={profileName}
+              mortgageProfile={isMortgage}
+              onBusyChange={setPlanningBusy}
+              ledger={ledger}
+              year={year}
+              month={month}
+              setMonth={setMonth}
+              years={years}
+              setYear={setYear}
+              loading={loading}
+              error={error}
+            />
+          )}
+          {showAccounts && activeProfile && <AccountsWorkspace key={profileId} profile={profileId} name={profileName} />}
+          <div hidden={showMortgage || showPlanning || showFinance || showAccounts}>
             <motion.div
-              className="page-heading"
+              className={`page-heading ${navigation === "overview" ? "overview-illustrated-heading" : "illustrated-page-heading"}`}
               initial={{ opacity: 0, y: -10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, ease: easeOut }}
             >
               <div>
                 <span className="overline">Your financial workspace</span>
-                <h1>Financial overview</h1>
+                <h1>{navigation === "budgets" ? "Budget" : navigation === "transactions" ? "Transactions" : "Personal finance dashboard"}</h1>
                 <p>
                   <strong className="overview-profile-name">
                     {profileName}
@@ -1530,7 +1428,10 @@ export default function App() {
                   , saved on this computer
                 </p>
               </div>
+              {navigation === "overview" ? <img className="finance-welcome-illustration" src="/illustrations/finance-welcome.png" alt="" width="1774" height="887" decoding="async" /> : <PageIllustration page={navigation === "budgets" ? "budget" : "transactions"} />}
               <div className="heading-actions">
+                {navigation === "overview" && <button type="button" className="secondary-button" disabled={controlsBusy} onClick={() => navigate("cashFlow")}><BarChart3 size={17} /> Reports</button>}
+                {navigation === "budgets" && <button type="button" className="secondary-button" disabled={controlsBusy} onClick={() => openDialog({ kind: "categories" })}><SlidersHorizontal size={17} /> Manage categories</button>}
                 <button
                   className="secondary-button refresh-button"
                   aria-label="Refresh from backend"
@@ -1540,6 +1441,19 @@ export default function App() {
                   <RefreshCw size={17} className={loading ? "spin" : ""} />
                   <span>Refresh</span>
                 </button>
+                  <button
+                    className="secondary-button"
+                    title={ledger?.workbook?.fileName || `Download ${profileName} ${year} workbook`}
+                    disabled={controlsBusy || loading || !ledger?.workbook}
+                    onClick={() => void downloadExcel()}
+                  >
+                    {downloading ? (
+                      <LoaderCircle size={16} className="spin" />
+                    ) : (
+                      <FileSpreadsheet size={16} />
+                    )}
+                    <span>{downloading ? "Preparing…" : "Download Excel"}</span>
+                  </button>
                 <button
                   className="primary-button"
                   title="New transaction (N)"
@@ -1557,71 +1471,17 @@ export default function App() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: 0.08, ease: easeOut }}
             >
-              <label className="year-select">
-                <CalendarDays size={17} />
-                <select
-                  aria-label="Ledger year"
-                  value={year}
-                  onChange={(e) => {
+              <MonthPicker year={year} month={month} disabled={controlsBusy}
+                onChange={(nextYear, nextMonth) => {
+                  if (nextYear !== year) {
                     loadVersion.current++;
                     setLedger(null);
                     setLastSaved(null);
                     setDownloadError("");
-                    setYear(Number(e.target.value));
-                  }}
-                  disabled={controlsBusy}
-                >
-                  {yearOptions.map((y) => (
-                    <option value={y} key={y}>
-                      {y}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown size={14} />
-              </label>
-              <div
-                ref={monthsRef}
-                className="month-tabs"
-                role="tablist"
-                aria-label="Months"
-                onKeyDown={(e) => {
-                  if (busy) return;
-                  let next = month;
-                  if (e.key === "ArrowRight")
-                    next = month === 12 ? 1 : month + 1;
-                  else if (e.key === "ArrowLeft")
-                    next = month === 1 ? 12 : month - 1;
-                  else if (e.key === "Home") next = 1;
-                  else if (e.key === "End") next = 12;
-                  else return;
-                  e.preventDefault();
-                  setMonth(next);
-                  document.getElementById(`month-tab-${next}`)?.focus();
-                }}
-              >
-                {MONTHS.map((name, index) => (
-                  <button
-                    role="tab"
-                    tabIndex={month === index + 1 ? 0 : -1}
-                    aria-selected={month === index + 1}
-                    aria-controls="month-content"
-                    id={`month-tab-${index + 1}`}
-                    key={name}
-                    onClick={() => setMonth(index + 1)}
-                    className={month === index + 1 ? "active" : ""}
-                    disabled={busy}
-                  >
-                    {name.slice(0, 3)}
-                    {month === index + 1 && (
-                      <motion.span
-                        className="month-underline"
-                        layoutId="month-underline"
-                        transition={navSpring}
-                      />
-                    )}
-                  </button>
-                ))}
-              </div>
+                    setYear(nextYear);
+                  }
+                  setMonth(nextMonth);
+                }} />
             </motion.div>
             {(ledger?.workbook?.warning || downloadError) && (
               <div className="error-banner" role="alert">
@@ -1672,40 +1532,14 @@ export default function App() {
               <motion.div
                 key={`${profileId}-${year}`}
                 id="month-content"
-                role="tabpanel"
-                aria-labelledby={`month-tab-${month}`}
+                role="region"
+                aria-label={`${MONTHS[month - 1]} ${year} ledger`}
                 className={`dashboard-content ${loading ? "refreshing" : ""}`}
                 variants={staggerGroup}
                 initial="hidden"
                 animate="show"
                 exit={{ opacity: 0, transition: { duration: 0.15 } }}
               >
-                <motion.div className="profile-workbook-bar" variants={riseIn}>
-                  <div>
-                    <span className="workbook-icon">
-                      <FileSpreadsheet size={20} />
-                    </span>
-                    <span>
-                      <strong>
-                        {ledger.workbook?.fileName ||
-                          `${profileName} · ${year}`}
-                      </strong>
-                      <small>Your workbook, with a tab for each month</small>
-                    </span>
-                  </div>
-                  <button
-                    className="secondary-button"
-                    disabled={controlsBusy || loading || !ledger.workbook}
-                    onClick={() => void downloadExcel()}
-                  >
-                    {downloading ? (
-                      <LoaderCircle size={16} className="spin" />
-                    ) : (
-                      <FileSpreadsheet size={16} />
-                    )}
-                    <span>{downloading ? "Preparing…" : "Download Excel"}</span>
-                  </button>
-                </motion.div>
                 <motion.div className="period-caption" variants={riseIn}>
                   <h2>
                     <motion.span
@@ -1731,513 +1565,48 @@ export default function App() {
                     )}
                   </div>
                 </motion.div>
-                {current.transactions.length ? (
-                <>
-                <motion.section
-                  className="metrics-grid"
-                  aria-label="Monthly financial totals"
-                  variants={staggerGroup}
-                >
-                  <motion.article
-                    className="metric-card balance-metric hero-metric"
-                    variants={riseIn}
-                  >
-                    <div className="metric-label">
-                      Net cash flow
-                      <span>
-                        <Wallet size={17} />
-                      </span>
-                    </div>
-                    <div className="metric-value">
-                      <AnimatedNumber
-                        value={summary.balance}
-                        format={(n) => money(n, 2)}
-                      />
-                    </div>
-                    <div className="split-bar" aria-hidden="true">
-                      <AnimatedBar
-                        percent={spentShare}
-                        color="var(--chart-expense, #24aa97)"
-                      />
-                      <AnimatedBar percent={keptShare} color="#93b4ff" />
-                    </div>
-                    <div className="split-detail">
-                      <span>
-                        Spent{" "}
-                        <strong>
-                          <AnimatedNumber
-                            value={summary.expense}
-                            format={(n) => money(n, 2)}
-                          />
-                        </strong>{" "}
-                        <em>of income</em>{" "}
-                        <strong>
-                          <AnimatedNumber
-                            value={summary.income}
-                            format={(n) => money(n, 2)}
-                          />
-                        </strong>
-                      </span>
-                      <span>
-                        <i />
-                        {summary.income
-                          ? `Kept ${summary.savingsRate.toFixed(1)}%`
-                          : "No income recorded"}
-                      </span>
-                    </div>
+                {navigation === "overview" && <>
+                <motion.section className="metrics-grid focused-metrics" aria-label="Monthly financial totals" variants={staggerGroup}>
+                  <motion.article className="metric-card" variants={riseIn}>
+                    <div className="metric-label">Income received <img className="overview-metric-art" src="/illustrations/overview-income.png" alt="" width="76" height="76" /></div>
+                    <div className="metric-value"><AnimatedNumber format={value => money(value, 2)} value={summary.income} /></div>
+                    <div className="metric-footnote">{current.transactions.filter(transaction => transaction.type === "INCOME").length} income transactions this month</div>
                   </motion.article>
                   <motion.article className="metric-card" variants={riseIn}>
-                    <div className="metric-label">
-                      Monthly spending
-                      <span className="metric-icon lavender">
-                        <ArrowUpRight size={18} />
-                      </span>
-                    </div>
-                    <div className="metric-value">
-                      <AnimatedNumber
-                        value={summary.expense}
-                        format={(n) => money(n, 2)}
-                      />
-                    </div>
-                    <div className="metric-bottom">
-                      <span
-                        className={
-                          change !== null && change > 0
-                            ? "change-amber"
-                            : "change-green"
-                        }
-                      >
-                        {change === null
-                          ? "No earlier month to compare"
-                          : `${change > 0 ? "+" : ""}${change.toFixed(1)}% vs. ${MONTHS[month - 2].slice(0, 3)}`}
-                      </span>
-                      <Sparkline
-                        values={series.slice(0, month).map((s) => s.expense)}
-                        color="#8b6cef"
-                      />
-                    </div>
-                    <div className="metric-footnote">
-                      {
-                        current.transactions.filter((t) => t.type === "EXPENSE")
-                          .length
-                      }{" "}
-                      expense transactions
-                    </div>
+                    <div className="metric-label">Spent so far <img className="overview-metric-art" src="/illustrations/overview-spent.png" alt="" width="76" height="76" /></div>
+                    <div className="metric-value"><AnimatedNumber format={value => money(value, 2)} value={summary.expense} /></div>
+                    <div className="metric-footnote">Recorded expenses after refunds</div>
                   </motion.article>
                   <motion.article className="metric-card" variants={riseIn}>
-                    <div className="metric-label">
-                      Budget remaining
-                      <span className="metric-icon blue">
-                        <Target size={18} />
-                      </span>
-                    </div>
-                    <div
-                      className={`metric-value ${summary.remaining < 0 ? "over-budget" : ""}`}
-                    >
-                      <AnimatedNumber
-                        value={summary.remaining}
-                        format={(n) => money(n, 2)}
-                      />
-                    </div>
-                    <div className="pace-ruler">
-                      <div className="budget-mini-track">
-                        <AnimatedBar
-                          percent={budgetUsed}
-                          color={budgetUsed > 100 ? "#df7469" : undefined}
-                        />
-                      </div>
-                      {pace.marker !== null && (
-                        <>
-                          <i
-                            className="pace-today"
-                            style={{ left: `${pace.marker}%` }}
-                            aria-hidden="true"
-                          />
-                          <span
-                            className="pace-today-label"
-                            style={{ left: `${pace.marker}%` }}
-                          >
-                            Today
-                          </span>
-                        </>
-                      )}
-                    </div>
-                    <div className="metric-footnote">{pace.text}</div>
-                  </motion.article>
-                  <motion.article className="metric-card" variants={riseIn}>
-                    <div className="metric-label">
-                      Savings rate
-                      <span className="metric-icon mint">
-                        <TrendingUp size={18} />
-                      </span>
-                    </div>
-                    <div className="metric-value">
-                      {summary.income ? (
-                        <AnimatedNumber
-                          value={summary.savingsRate}
-                          format={(n) => n.toFixed(1)}
-                        />
-                      ) : (
-                        "—"
-                      )}
-                      <small>{summary.income ? "%" : ""}</small>
-                    </div>
-                    <div className="metric-bottom">
-                      <span className="change-green">
-                        {summary.income
-                          ? `${money(summary.balance)} kept`
-                          : "Add income to calculate"}
-                      </span>
-                      <Sparkline
-                        values={series
-                          .slice(0, month)
-                          .map((s) => s.savingsRate)}
-                        color="#20aa91"
-                      />
-                    </div>
-                    <div className="metric-footnote">
-                      Unspent income as a share of income
-                    </div>
+                    <div className="metric-label">Left after spending <img className="overview-metric-art" src="/illustrations/overview-remaining.png" alt="" width="76" height="76" /></div>
+                    <div className="metric-value"><AnimatedNumber format={value => money(value, 2)} value={summary.balance} /></div>
+                    <div className="metric-footnote">{summary.balance < 0 ? "Spending exceeded income this month" : "Actual savings from this month's income"}</div>
                   </motion.article>
                 </motion.section>
-                <motion.div className="charts-row" variants={staggerGroup}>
-                  <motion.section
-                    className="panel cashflow-panel"
-                    id="cashflow"
-                    variants={riseIn}
-                  >
-                    <div className="panel-heading">
-                      <div>
-                        <h2>Cash flow</h2>
-                        <p>Income and spending by month</p>
-                      </div>
-                      <div className="segmented-control">
-                        <button
-                          className={range === "six" ? "selected" : ""}
-                          onClick={() => setRange("six")}
-                        >
-                          6 months
-                        </button>
-                        <button
-                          className={range === "year" ? "selected" : ""}
-                          onClick={() => setRange("year")}
-                        >
-                          Full year
-                        </button>
-                      </div>
-                    </div>
-                    <div className="cashflow-summary">
-                      <div>
-                        <span>
-                          Income{" "}
-                          <i
-                            style={{
-                              background: "var(--chart-income, #4263eb)",
-                            }}
-                          />
-                        </span>
-                        <strong>
-                          <AnimatedNumber
-                            format={money}
-                            value={sum(
-                              series
-                                .slice(
-                                  range === "six" ? Math.max(0, month - 6) : 0,
-                                  range === "six" ? month : 12,
-                                )
-                                .map((s) => s.income),
-                            )}
-                          />
-                        </strong>
-                      </div>
-                      <div>
-                        <span>
-                          Expenses{" "}
-                          <i
-                            style={{
-                              background: "var(--chart-expense, #24aa97)",
-                            }}
-                          />
-                        </span>
-                        <strong>
-                          <AnimatedNumber
-                            format={money}
-                            value={sum(
-                              series
-                                .slice(
-                                  range === "six" ? Math.max(0, month - 6) : 0,
-                                  range === "six" ? month : 12,
-                                )
-                                .map((s) => s.expense),
-                            )}
-                          />
-                        </strong>
-                      </div>
-                      <span className="chart-period">
-                        {range === "year"
-                          ? `Jan to Dec ${year}`
-                          : `${MONTHS[Math.max(0, month - 6)].slice(0, 3)} to ${MONTHS[month - 1].slice(0, 3)} ${year}`}
-                      </span>
-                    </div>
-                    <CashflowChart
-                      ledger={ledger}
-                      month={month}
-                      range={range}
-                    />
-                  </motion.section>
-                  <motion.section
-                    className="panel breakdown-panel"
-                    variants={riseIn}
-                  >
-                    <div className="panel-heading">
-                      <div>
-                        <h2>Spending breakdown</h2>
-                        <p>Hover a category to see its share</p>
-                      </div>
-                      <span className="soft-icon">
-                        <Layers3 size={18} />
-                      </span>
-                    </div>
-                    <div className="donut-container">
-                      <SpendingDonut
-                        month={current}
-                        categories={categories}
-                        highlighted={hoverCategory}
-                        onHover={setHoverCategory}
-                      />
-                      <div className="donut-label">
-                        <span>
-                          {hovered ? CATEGORY[hovered.category].label : "Net expenses"}
-                        </span>
-                        <strong>
-                          {hovered ? (
-                            money(hovered.total, 2)
-                          ) : (
-                            <AnimatedNumber value={summary.expense} format={money} />
-                          )}
-                        </strong>
-                        <small>
-                          {hovered
-                            ? hovered.total < 0
-                              ? "Net refund"
-                              : `${positiveSpending ? Math.round((hovered.total / positiveSpending) * 100) : 0}% of spending`
-                            : `${expenses.filter((c) => c.total > 0).length} categories`}
-                        </small>
-                      </div>
-                    </div>
-                    <div className="category-legend">
-                      {expenses.map(({ category: c, total }) => (
-                        <div
-                          key={c}
-                          className={
-                            hoverCategory && hoverCategory !== c ? "dim" : ""
-                          }
-                          onMouseEnter={() => setHoverCategory(c)}
-                          onMouseLeave={() => setHoverCategory(null)}
-                        >
-                          <span>
-                            <i style={{ background: CATEGORY[c].color }} />
-                            {CATEGORY[c].label}
-                          </span>
-                          <strong>{money(total)}</strong>
-                          <small>
-                            {total < 0
-                              ? "Refund"
-                              : `${positiveSpending ? Math.round((total / positiveSpending) * 100) : 0}%`}
-                          </small>
-                        </div>
-                      ))}
-                    </div>
-                    {hasNetRefunds && (
-                      <p className="refund-chart-note">
-                        Refund credits are included in the total. The ring shows
-                        categories with net spending.
-                      </p>
-                    )}
-                  </motion.section>
-                </motion.div>
-                <motion.div className="detail-row" variants={staggerGroup}>
-                  <motion.section
-                    className="panel budgets-panel"
-                    id="budgets"
-                    variants={riseIn}
-                  >
-                    <div className="panel-heading">
-                      <div>
-                        <h2>Budget performance</h2>
-                        <p>Sorted by what's left this month</p>
-                      </div>
-                      <div className="budget-header-actions">
-                        <button
-                          className="text-button"
-                          onClick={() => openDialog({ kind: "budgets" })}
-                        >
-                          <Pencil size={15} />
-                          Edit budgets
-                        </button>
-                        <button
-                          className="text-button"
-                          onClick={() => openDialog({ kind: "categories" })}
-                        >
-                          <SlidersHorizontal size={15} />
-                          Manage categories
-                        </button>
-                      </div>
-                    </div>
-                    <p className="budget-carry-note">
-                      <RefreshCw size={13} />
-                      {current.budgetOrigin === "CARRIED" &&
-                      current.budgetSource
-                        ? `Carried from ${budgetSourceLabel(current.budgetSource)}. Edit for this month.`
-                        : current.budgetOrigin === "MANUAL"
-                          ? "This plan repeats in following months"
-                          : "Set a budget once. It repeats each month."}
-                    </p>
-                    <div className="budget-table-header">
-                      <span>Category</span>
-                      <span>Left this month</span>
-                    </div>
-                    {!expenses.length && (
-                      <div className="category-empty">
-                        <Layers3 size={24} />
-                        <p>Add a category to start planning your budget.</p>
-                        <button
-                          className="secondary-button"
-                          onClick={() => openDialog({ kind: "categories" })}
-                        >
-                          Add a category
-                        </button>
-                      </div>
-                    )}
-                    <div className="budget-rows">
-                      {budgetRows.map(({ category: c, total, active, limit, left }) => {
-                        const used = limit
-                          ? (total / limit) * 100
-                          : total > 0
-                            ? 100
-                            : 0;
-                        return (
-                          <button
-                            key={c}
-                            className="budget-row"
-                            onClick={() => openDialog({ kind: "budgets" })}
-                            aria-label={`Edit ${CATEGORY[c].label} budget, ${money(total)} spent of ${money(limit)}`}
-                          >
-                            <div className="budget-row-title">
-                              <span
-                                className="category-square"
-                                style={{
-                                  color: CATEGORY[c].color,
-                                  background: `${CATEGORY[c].color}14`,
-                                }}
-                              >
-                                {CATEGORY[c].label.slice(0, 1)}
-                              </span>
-                              <strong>
-                                {CATEGORY[c].label}
-                                {!active && (
-                                  <small className="removed-category-label">
-                                    Removed · history kept
-                                  </small>
-                                )}
-                              </strong>
-                              <span
-                                className={
-                                  left < 0 || (left === 0 && total > 0)
-                                    ? "over-budget"
-                                    : ""
-                                }
-                              >
-                                {total < 0
-                                  ? "Credit"
-                                  : left > 0
-                                    ? `${money(left, 2)} left`
-                                    : limit
-                                      ? left === 0
-                                        ? "Nothing left"
-                                        : `Over by ${money(-left, 2)}`
-                                      : total
-                                        ? "No budget set"
-                                        : "—"}
-                              </span>
-                            </div>
-                            <div className="budget-row-bottom">
-                              <div className="progress-track">
-                                <AnimatedBar
-                                  percent={used}
-                                  color={
-                                    total > limit ? "#df7469" : CATEGORY[c].color
-                                  }
-                                />
-                              </div>
-                              <span>
-                                {money(total)} / {money(limit)}
-                              </span>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <div className="budget-savings-row">
-                      <span className="budget-savings-icon">
-                        <PiggyBank size={21} />
-                      </span>
-                      <div>
-                        <strong>Savings</strong>
-                        <small>Income not assigned to category budgets</small>
-                      </div>
-                      <strong>
-                        <AnimatedNumber
-                          value={summary.savings}
-                          format={(n) => money(n, 2)}
-                        />
-                      </strong>
-                    </div>
-                    {summary.budgetShortfall > 0 && (
-                      <p className="budget-plan-warning budget-panel-warning">
-                        Budget allocations exceed recorded income by{" "}
-                        {money(summary.budgetShortfall, 2)}.
-                      </p>
-                    )}
-                    {!summary.income && (
-                      <p className="budget-savings-help">
-                        Add this month's income to calculate unassigned savings.
-                      </p>
-                    )}
-                    <div
-                      className={`budget-insight ${summary.remaining < 0 ? "warning" : ""}`}
-                    >
-                      <Sparkles size={17} />
-                      <span>
-                        {summary.budget === 0
-                          ? "Give every dollar a purpose. Set your first budget."
-                          : summary.remaining >= 0
-                            ? `${money(summary.remaining)} of breathing room in your monthly plan.`
-                            : `Spending is ${money(-summary.remaining)} above your monthly plan.`}
-                      </span>
-                    </div>
-                  </motion.section>
-                  <SpendingCalendar month={current} year={year} />
-                </motion.div>
+                  <OverviewVisuals ledger={ledger} month={current} categories={categories} onReports={() => navigate("cashFlow")} />
+                  {activeProfile && <OverviewExtras key={profileId} profile={profileId} month={current}
+                    categories={categories} mortgageProfile={isMortgage} navigate={navigate} />}
+                  <div className="overview-mini-calendar"><SpendingCalendar month={current} year={year} /></div>
+                </>}
+                {navigation === "budgets" && activeProfile && <MonthlyBudgetExtras
+                  key={`${profileId}:${year}:${month}`} profile={profileId} year={year} month={current}
+                  categories={categories} previous={ledger.months.find(row => row.number === month - 1)?.budgets}
+                  busy={busy} onSave={budgets => mutate(() => api.budgets(profileId, year, month, ledger.revision, budgets), "Budget saved.")}
+                />}
+                {navigation === "transactions" && <>
                 <Transactions
+                  key={profileId}
+                  profileId={profileId}
                   categories={categories}
                   month={current}
                   year={year}
                   busy={busy}
                   quickError={dialog ? "" : dialogError}
+                  deleted={ledger.deletedTransactions?.filter(t => Number(t.date.slice(5, 7)) === month) ?? []}
+                  onRestore={transaction => void mutate(() => api.restoreTransaction(profileId, year, ledger.revision, transaction.id), "Transaction restored.")}
+
                   onAdd={() => openDialog({ kind: "transaction" })}
-                  onQuickAdd={(draft) =>
-                    mutate(
-                      () =>
-                        api.saveTransaction(
-                          profileId,
-                          year,
-                          ledger.revision,
-                          draft,
-                        ),
-                      "Transaction added and saved.",
-                    )
-                  }
+                  onQuickAdd={saveLedgerTransaction}
                   onEdit={(transaction) =>
                     openDialog({ kind: "transaction", transaction })
                   }
@@ -2245,46 +1614,8 @@ export default function App() {
                     openDialog({ kind: "delete", transaction })
                   }
                 />
-                </>
-                ) : (
-                  <motion.section
-                    className="panel empty-month"
-                    variants={riseIn}
-                    aria-label="Empty month"
-                  >
-                    <span className="soft-icon">
-                      <CalendarPlus size={26} />
-                    </span>
-                    <h2>{MONTHS[month - 1]} has no entries yet</h2>
-                    <p>
-                      {summary.budget
-                        ? `Your ${money(summary.budget)} budget plan${
-                            current.budgetOrigin === "CARRIED" &&
-                            current.budgetSource
-                              ? ` from ${budgetSourceLabel(current.budgetSource)}`
-                              : ""
-                          } carries into this month. Add the first transaction to bring the overview to life.`
-                        : "Add the first transaction to bring the overview to life, then set a budget to plan the month."}
-                    </p>
-                    <div className="empty-month-actions">
-                      <button
-                        className="primary-button"
-                        onClick={() => openDialog({ kind: "transaction" })}
-                        disabled={controlsBusy}
-                      >
-                        <Plus size={17} />
-                        Add first transaction
-                      </button>
-                      <button
-                        className="secondary-button"
-                        onClick={() => openDialog({ kind: "budgets" })}
-                        disabled={controlsBusy}
-                      >
-                        Edit this month's budget
-                      </button>
-                    </div>
-                  </motion.section>
-                )}
+
+                </>}
                 <motion.footer className="page-footer" variants={riseIn}>
                   <span>
                     <ShieldCheck size={15} />
@@ -2299,18 +1630,13 @@ export default function App() {
         </div>
       </main>
       <nav className="mobile-nav" aria-label="Mobile navigation">
-        {[
-          { id: "overview", label: "Overview", icon: LayoutDashboard },
-          { id: "transactions", label: "Activity", icon: ArrowRight },
-          { id: "budgets", label: "Budgets", icon: Wallet },
-        ].map((item) => (
-          <button
-            key={item.id}
-            className={navigation === item.id ? "active" : ""}
-            onClick={() => navigate(item.id)}
-          >
-            <item.icon size={20} />
-            <span>{item.label}</span>
+        {primaryNavigation.map(item => (
+          <button key={item.id} type="button" disabled={controlsBusy}
+            aria-label={item.label}
+            aria-current={activeDestination === item.id ? "page" : undefined}
+            className={activeDestination === item.id ? "active" : ""}
+            onClick={() => navigate(item.id)}>
+            <item.icon size={20} /><span>{item.mobileLabel}</span>
           </button>
         ))}
       </nav>
@@ -2330,6 +1656,15 @@ export default function App() {
             setBusy={setProfileBusy}
             onSelect={selectProfile}
             onSaved={profileSaved}
+            onDeleted={(remaining, removed) => {
+              setProfiles(remaining);
+              if (removed.id === profileId) selectProfile(remaining.find(profile => profile.id === "default")!);
+              setToast(`${removed.name} deleted. You can restore it in Your profiles.`);
+            }}
+            onRestored={(profile) => {
+              setProfiles(previous => [...previous.filter(item => item.id !== profile.id), profile]);
+              setToast(`${profile.name} restored.`);
+            }}
           />
         </Modal>
       )}
@@ -2356,7 +1691,7 @@ export default function App() {
                 ? `${profileName} · Categories apply across all months and years`
                 : dialog.kind === "budgets"
                   ? `${MONTHS[month - 1]} ${year} · Spending limits in USD`
-                  : "This removes the transaction from your saved ledger."
+                  : "You can restore it from Deleted this month."
           }
           busy={busy}
           onClose={() => setDialog(null)}
@@ -2370,21 +1705,7 @@ export default function App() {
               busy={busy}
               error={dialogError}
               onClose={() => setDialog(null)}
-              onSave={(draft, id) =>
-                void mutate(
-                  () =>
-                    api.saveTransaction(
-                      profileId,
-                      year,
-                      ledger.revision,
-                      draft,
-                      id,
-                    ),
-                  id
-                    ? "Transaction updated and saved."
-                    : "Transaction added and saved.",
-                )
-              }
+              onSave={(draft, id) => void saveLedgerTransaction(draft, id)}
             />
           ) : dialog.kind === "categories" ? (
             <CategoryManager

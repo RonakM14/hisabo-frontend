@@ -121,7 +121,7 @@ function PaymentEditor({
           <CalendarDays size={17} />
           <span>
             {application
-              ? `Modeled on ${shortDate(application)}, after your regular payment.`
+              ? `Applied on ${shortDate(application)} to reduce principal.`
               : "Choose a date to see when this payment will be applied."}
           </span>
         </p>
@@ -142,6 +142,7 @@ function PaymentEditor({
 }
 
 export default function OneTimePayments({
+  hasMonthlyOverrides,
   payments,
   balanceDate,
   analysis,
@@ -153,6 +154,7 @@ export default function OneTimePayments({
   revision,
   onChange,
 }: {
+  hasMonthlyOverrides: boolean;
   payments: PaymentDraft[];
   balanceDate: string;
   analysis: MortgageAnalysis | null;
@@ -178,7 +180,7 @@ export default function OneTimePayments({
   const results = new Map(
     impact?.payments.map((payment) => [payment.id, payment]),
   );
-  const sorted = [...payments].sort((a, b) => a.date.localeCompare(b.date));
+  const sorted = [...payments].sort((a, b) => b.date.localeCompare(a.date));
   useLayoutEffect(() => {
     const list = paymentList.current;
     if (!list) return;
@@ -283,7 +285,7 @@ export default function OneTimePayments({
               </strong>
             </div>
             <div>
-              <span>Extra interest saved</span>
+              <span title="Compared with the same recurring and undated plan, without these one-time payments">Extra interest saved</span>
               <strong>{impact ? money(impact.interestSaved, 2) : "—"}</strong>
             </div>
             <div>
@@ -327,7 +329,7 @@ export default function OneTimePayments({
                     <strong>{shortDate(payment.date)}</strong>
                     <small>
                       {application
-                        ? `Modeled ${shortDate(application)}`
+                        ? `Applied ${shortDate(application)}`
                         : "Set a balance date"}
                     </small>
                   </div>
@@ -336,7 +338,9 @@ export default function OneTimePayments({
                     {result && result.status !== "APPLIED" && (
                       <small className="one-time-capped">
                         {result.status === "NOT_APPLIED"
-                          ? "Not applied, paid off"
+                          ? hasMonthlyOverrides
+                            ? "Not applied: monthly total or payoff"
+                            : "Not applied, paid off"
                           : `${money(result.applied, 2)} applied`}
                       </small>
                     )}
@@ -401,8 +405,10 @@ export default function OneTimePayments({
             ? "Only include payments not already reflected in your balance. "
             : !impact
               ? "Calculate again to update savings and balances. "
-              : "Savings shown are in addition to your monthly extras. "}
-          Payments are modeled on the next scheduled due date.
+              : hasMonthlyOverrides
+                ? "Monthly totals automatically follow changes to your dated payments. These savings compare against the same plan without your dated payments. Overall savings appear in the summary. "
+                : "Savings shown are in addition to your monthly extras. "}
+          Payments reduce principal on the entered date. Monthly interest uses the balance before each regular payment. Savings are estimates.
         </p>
         {removed.length > 0 && (
           <div className="lump-sum-undo" role="status">

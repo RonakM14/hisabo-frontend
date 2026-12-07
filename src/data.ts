@@ -133,14 +133,20 @@ export function filterTransactions(
   filter: string,
   sort: "newest" | "oldest" | "amount",
   categories: BudgetCategory[] = DEFAULT_BUDGET_CATEGORIES,
+  merchantName?: (transaction: Transaction) => string | undefined,
 ) {
   const q = query.trim().toLowerCase();
   const labels = categoryMap(categories);
   return rows
     .filter(
       (t) =>
-        (filter === "ALL" || t.type === filter) &&
+        (filter === "ALL" || t.type === filter ||
+          (filter === "UNREVIEWED" && !t.reviewed) ||
+          (filter === "REVIEWED" && t.reviewed)) &&
         (t.description.toLowerCase().includes(q) ||
+          merchantName?.(t)?.toLowerCase().includes(q) ||
+          t.notes?.toLowerCase().includes(q) ||
+          t.tags?.toLowerCase().includes(q) ||
           (labels[t.category]?.label ?? t.category).toLowerCase().includes(q) ||
           ACCOUNT[t.account].toLowerCase().includes(q)),
     )

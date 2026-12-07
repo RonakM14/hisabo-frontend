@@ -1,3 +1,5 @@
+import type { Plan } from "./planning";
+import type { Merchant, MerchantSettings } from "./merchants";
 import type {
   ProfileTemplate,
   MortgageInput,
@@ -55,8 +57,22 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 const profilePath = (id: string) => `/profiles/${encodeURIComponent(id)}`;
 export const api = {
+  planning: (profile: string, signal?: AbortSignal) =>
+    request<Plan>(`${profilePath(profile)}/planning`, { signal }),
+  savePlanning: (profile: string, plan: Plan) =>
+    request<Plan>(`${profilePath(profile)}/planning`, { method: "PUT", body: JSON.stringify(plan) }),
+  merchants: (query = "", signal?: AbortSignal) =>
+    request<Merchant[]>(`/merchants?q=${encodeURIComponent(query)}`, { signal }),
+  merchantSettings: (profile: string, signal?: AbortSignal) =>
+    request<MerchantSettings>(`${profilePath(profile)}/merchant-settings`, { signal }),
+  saveMerchantSettings: (profile: string, settings: MerchantSettings) =>
+    request<MerchantSettings>(`${profilePath(profile)}/merchant-settings`, {
+      method: "PUT",
+      body: JSON.stringify({ ...settings, custom: settings.custom.map(({ id, name, logo }) => ({ id, name, logo })) }),
+    }),
   profiles: (signal?: AbortSignal) =>
     request<Profile[]>("/profiles", { signal }),
+  createDemoProfile: () => request<Profile>("/profiles/demo", { method: "POST" }),
   createProfile: (name: string, template: ProfileTemplate = "BUDGET") =>
     request<Profile>("/profiles", {
       method: "POST",
@@ -67,6 +83,15 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ name }),
     }),
+  deletedProfiles: (signal?: AbortSignal) =>
+    request<Profile[]>("/profiles/deleted", { signal }),
+  deleteProfile: (id: string, name: string) =>
+    request<Profile[]>(profilePath(id), {
+      method: "DELETE",
+      body: JSON.stringify({ name }),
+    }),
+  restoreProfile: (id: string) =>
+    request<Profile>(`${profilePath(id)}/restore`, { method: "POST" }),
   years: (profile: string, signal?: AbortSignal) =>
     request<{ years: number[]; currency: string }>(
       `${profilePath(profile)}/years`,
@@ -98,6 +123,12 @@ export const api = {
       `${profilePath(profile)}/years/${year}/transactions/${id}?revision=${revision}`,
       { method: "DELETE" },
     ),
+  reviewTransactions: (profile: string, year: number, revision: number, ids: string[], reviewed: boolean) =>
+    request<YearLedger>(`${profilePath(profile)}/years/${year}/transactions/review`, {
+      method: "PUT", body: JSON.stringify({ revision, ids, reviewed }),
+    }),
+  restoreTransaction: (profile: string, year: number, revision: number, id: string) =>
+    request<YearLedger>(`${profilePath(profile)}/years/${year}/transactions/${id}/restore?revision=${revision}`, { method: "POST" }),
   budgets: (
     profile: string,
     year: number,
@@ -122,8 +153,13 @@ export const api = {
     ),
   mortgage: (profile: string, signal?: AbortSignal) =>
     request<MortgageView>(`${profilePath(profile)}/mortgage`, { signal }),
-  previewMortgage: (profile: string, input: MortgageInput) =>
+  previewMortgage: (
+    profile: string,
+    input: MortgageInput,
+    signal?: AbortSignal,
+  ) =>
     request<MortgageAnalysis>(`${profilePath(profile)}/mortgage/preview`, {
+      signal,
       method: "POST",
       body: JSON.stringify(input),
     }),

@@ -17,6 +17,11 @@ export interface MortgageScenario {
   oneTimeMonth: string | null;
   oneTimePayments?: MortgageOneTimePayment[];
   escrowChanges?: EscrowChange[];
+  extraPrincipalOverrides?: { month: string; amount: number }[];
+}
+export interface PrincipalDraft {
+  month: string;
+  amount: string;
 }
 export type EscrowScope = "FROM_MONTH" | "THIS_MONTH";
 export interface EscrowChange {
@@ -118,6 +123,8 @@ export interface MortgageView {
   homeSaleEstimate?: HomeSaleEstimate | null;
   supportsDatedPayments?: boolean;
   supportsMonthlyEscrow?: boolean;
+  supportsMonthlyPrincipal?: boolean;
+  supportsActualPaymentDates?: boolean;
   revision: number;
   loan: MortgageLoan | null;
   scenario: MortgageScenario;
@@ -218,11 +225,7 @@ export function modeledPaymentDate(balanceDate: string, date: string): string {
     !/^\d{4}-\d{2}-\d{2}$/.test(date)
   )
     return "";
-  const [year, month] = balanceDate.split("-").map(Number);
-  const [paymentYear, paymentMonth] = date.split("-").map(Number);
-  const months = Math.max(1, (paymentYear - year) * 12 + paymentMonth - month);
-  const due = anchoredDate(balanceDate, months);
-  return due < date ? anchoredDate(balanceDate, months + 1) : due;
+  return date;
 }
 export function datedPayments(
   loan: MortgageLoan,
@@ -261,4 +264,29 @@ export function downloadBlob(blob: Blob, fileName: string) {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// Keep any undated extra amount while dated entries are added, edited, moved or removed.
+export function syncExtraPrincipalTotals(
+  previous: { date: string; amount: string }[],
+  next: { date: string; amount: string }[],
+  overrides: PrincipalDraft[],
+): PrincipalDraft[] {
+  const totals = (payments: typeof previous) => {
+    const result = new Map<string, number>();
+    for (const p of payments) {
+      const value = Number(p.amount);
+      if (!Number.isFinite(value) || p.amount.trim() === "") continue;
+      const month = p.date.slice(0, 7);
+      result.set(month, (result.get(month) || 0) + Math.round(value * 100));
+    }
+    return result;
+  };
+  const before = totals(previous), after = totals(next);
+  return overrides.map(entry => {
+    const oldTotal = before.get(entry.month) || 0, newTotal = after.get(entry.month) || 0;
+    if (oldTotal === newTotal || entry.amount.trim() === "" || !Number.isFinite(Number(entry.amount))) return entry;
+    const undated = Math.max(0, Math.round(Number(entry.amount) * 100) - oldTotal);
+    return { ...entry, amount: ((undated + newTotal) / 100).toFixed(2) };
+  });
 }

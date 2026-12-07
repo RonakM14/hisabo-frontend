@@ -18,6 +18,7 @@ import {
 } from "./mortgage";
 import type {
   EscrowDraft,
+  PrincipalDraft,
   EscrowScope,
   HousingProjection,
   MortgagePayment,
@@ -30,19 +31,27 @@ export default function EscrowPlanner({
   entries,
   projection,
   monthlyHousingPayment,
+  snapshotPayment,
   payments,
   disabled,
   supported,
   conflict,
   dirty,
   onChange,
+  principalEntries,
+  principalSupported,
+  onPrincipalChange,
 }: {
   defaultAmount: string;
   balanceDate: string;
   startDate: string;
   entries: EscrowDraft[];
+  principalEntries: PrincipalDraft[];
+  principalSupported: boolean;
+  onPrincipalChange: (entries: PrincipalDraft[]) => void;
   projection?: HousingProjection;
   monthlyHousingPayment?: number;
+  snapshotPayment?: { month: string; amount: number };
   payments?: MortgagePayment[];
   disabled: boolean;
   supported: boolean;
@@ -54,8 +63,14 @@ export default function EscrowPlanner({
   const [chosenQuarter, setChosenQuarter] = useState<number | null>(null);
   const [mode, setMode] = useState<"monthly" | "yearly">("monthly");
   const [editingMonth, setEditingMonth] = useState<string | null>(null);
-  const firstPaymentDate = projection?.months[0]?.date ?? payments?.[0]?.date;
-  const firstMonth = nextPaymentMonth(balanceDate);
+  const [editingPrincipal, setEditingPrincipal] = useState<{
+    month: string;
+    amount: string;
+  } | null>(null);
+  const firstPaymentDate =
+    payments?.find((item) => item.number > 0)?.date ??
+    projection?.months.find((item) => item.principalAndInterest > 0)?.date;
+  const firstMonth = balanceDate.slice(0, 7) || nextPaymentMonth(balanceDate);
   const firstYear = Number(firstMonth.slice(0, 4)) || new Date().getFullYear();
   const year = chosenYear ?? firstYear;
   const quarter =
@@ -91,6 +106,7 @@ export default function EscrowPlanner({
   );
   function selectYear(value: number) {
     setChosenYear(value);
+    setEditingPrincipal(null);
     setEditingMonth(null);
   }
   function update(
@@ -190,22 +206,26 @@ export default function EscrowPlanner({
       </div>
       <div className="escrow-summary" aria-label={`${year} projected totals`}>
         <div>
+          <img className="escrow-summary-art" src="/illustrations/mortgage-total-payments.png" alt="" width="64" height="64" />
           <span>{year} total payments</span>
           <strong>
             {projection ? money(yearTotal?.totalPayment ?? 0, 2) : "—"}
           </strong>
         </div>
         <div>
+          <img className="escrow-summary-art" src="/illustrations/mortgage-total-escrow.png" alt="" width="64" height="64" />
           <span>{year} escrow</span>
           <strong>{projection ? money(yearTotal?.escrow ?? 0, 2) : "—"}</strong>
         </div>
         <div>
+          <img className="escrow-summary-art" src="/illustrations/mortgage-total-balance.png" alt="" width="64" height="64" />
           <span>Balance after {year}'s payments</span>
           <strong>
             {closingBalance == null ? "—" : money(closingBalance, 2)}
           </strong>
         </div>
         <div>
+          <img className="escrow-summary-art" src="/illustrations/mortgage-total-payoff.png" alt="" width="64" height="64" />
           <span>Escrow through payoff</span>
           <strong>{projection ? money(projection.escrowTotal, 2) : "—"}</strong>
         </div>
@@ -244,6 +264,7 @@ export default function EscrowPlanner({
                 aria-pressed={quarter === value}
                 onClick={() => {
                   setChosenQuarter(value);
+                  setEditingPrincipal(null);
                   setEditingMonth(null);
                 }}
               >
@@ -273,7 +294,9 @@ export default function EscrowPlanner({
                 <tr>
                   <th>Month</th>
                   <th>Principal + interest</th>
-                  <th>Extra principal</th>
+                  <th>
+                    Extra principal <Pencil size={11} />
+                  </th>
                   <th>
                     Escrow <Pencil size={11} />
                   </th>
@@ -283,6 +306,10 @@ export default function EscrowPlanner({
               </thead>
               <tbody>
                 {shownMonths.map((month) => {
+                  const principalEntry = principalEntries.find(
+                    (entry) => entry.month === month,
+                  );
+                  const isPrincipalEditing = editingPrincipal?.month === month;
                   const effective = escrowForMonth(
                       defaultAmount,
                       entries,
@@ -329,14 +356,71 @@ export default function EscrowPlanner({
                           )}
                         </th>
                         <td>
-                          {payment
-                            ? money(payment.principalAndInterest, 2)
-                            : "—"}
+                          {snapshotPayment?.month === month ? (
+                            <span className="escrow-snapshot-payment">
+                              {money(snapshotPayment.amount, 2)}
+                              <small>Already reflected in balance</small>
+                            </span>
+                          ) : payment ? money(payment.principalAndInterest, 2) : "—"}
                         </td>
                         <td>
-                          {payment ? money(payment.extraPrincipal, 2) : "—"}
+
+                          <button
+                            type="button"
+                            className="escrow-amount-button"
+                            aria-label={`Edit extra principal for ${monthName(month)}`}
+                            aria-expanded={isPrincipalEditing}
+                            aria-controls={
+                              isPrincipalEditing
+                                ? `principal-editor-${month}`
+                                : undefined
+                            }
+                            title={
+                              principalEntry
+                                ? "Edited total for this month only"
+                                : "Edit this month's combined extra principal"
+                            }
+                            disabled={
+                              disabled ||
+                              !principalSupported ||
+                              (!payment &&
+                                !principalEntry &&
+                                (month < balanceDate.slice(0, 7) ||
+                                  month + "-31" <= balanceDate))
+                            }
+                            onClick={() => {
+                              setEditingMonth(null);
+                              setEditingPrincipal(
+                                isPrincipalEditing
+                                  ? null
+                                  : {
+                                      month,
+                                      amount:
+                                        principalEntry?.amount ??
+                                        String(payment?.extraPrincipal ?? 0),
+                                    },
+                              );
+                            }}
+                          >
+                            {payment
+                              ? money(payment.extraPrincipal, 2)
+                              : principalEntry
+                                ? principalEntry.amount.trim() === ""
+                                  ? "Enter amount"
+                                  : money(Number(principalEntry.amount), 2)
+                                : "—"}
+                            <Pencil size={12} />
+                            {principalEntry && (
+                              <span
+                                className="escrow-change-dot"
+                                aria-label="Edited monthly total"
+                              />
+                            )}
+                          </button>
+
                         </td>
                         <td>
+
                           <button
                             type="button"
                             className="escrow-amount-button"
@@ -347,21 +431,106 @@ export default function EscrowPlanner({
                             }
                             title={`${source}. Select to edit.`}
                             disabled={disabled || !supported}
-                            onClick={() =>
-                              setEditingMonth(isEditing ? null : month)
-                            }
+                            onClick={() => {
+                              setEditingPrincipal(null);
+                              setEditingMonth(isEditing ? null : month);
+                            }}
                           >
                             {amount}
                             <Pencil size={12} />
                           </button>
+
                         </td>
                         <td className="escrow-total">
+
                           {payment ? money(payment.totalPayment, 2) : "—"}
+                          {snapshotPayment?.month === month && payment && <small className="escrow-reference-note">After starting balance</small>}
                         </td>
                         <td className="escrow-balance">
+
                           {balance == null ? "—" : money(balance, 2)}
                         </td>
                       </tr>
+                      {isPrincipalEditing && (
+                        <tr className="escrow-editor-row">
+                          <td colSpan={6}>
+                            <div
+                              id={`principal-editor-${month}`}
+                              className="escrow-inline-editor principal-inline-editor"
+                              role="group"
+                              aria-label={`Edit ${monthName(month)} extra principal`}
+                            >
+                              <div className="escrow-editor-caption">
+                                <strong>
+                                  {monthName(month)} · this month only
+                                </strong>
+                                <small>
+                                  Replaces this month's combined extras. Dated
+                                  payments keep their dates; any undated
+                                  remainder applies at month-end. Later months
+                                  stay unchanged.
+                                </small>
+                              </div>
+                              <label>
+                                Extra principal total (USD)
+                                <input
+                                  autoFocus
+                                  form="mortgage-inputs"
+                                  type="number"
+                                  min="0"
+                                  max="100000000"
+                                  step="0.01"
+                                  required
+                                  aria-label={`Extra principal for ${monthName(month)}`}
+                                  value={
+                                    principalEntry?.amount ??
+                                    editingPrincipal.amount
+                                  }
+                                  disabled={disabled}
+                                  onChange={(event) =>
+                                    onPrincipalChange(
+                                      [
+                                        ...principalEntries.filter(
+                                          (entry) => entry.month !== month,
+                                        ),
+                                        { month, amount: event.target.value },
+                                      ].sort((a, b) =>
+                                        a.month.localeCompare(b.month),
+                                      ),
+                                    )
+                                  }
+                                />
+                              </label>
+                              <button
+                                type="button"
+                                className="secondary-button escrow-reset"
+                                aria-label={`Reset ${monthName(month)} extra principal`}
+                                disabled={disabled || !principalEntry}
+                                onClick={() => {
+                                  onPrincipalChange(
+                                    principalEntries.filter(
+                                      (entry) => entry.month !== month,
+                                    ),
+                                  );
+                                  setEditingPrincipal(null);
+                                }}
+                              >
+                                <RotateCcw size={14} />
+                                Reset
+                              </button>
+                              <button
+                                type="button"
+                                className="secondary-button"
+                                disabled={disabled}
+                                onClick={() => setEditingPrincipal(null)}
+                              >
+                                <Check size={14} />
+                                Done
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
                       {isEditing && (
                         <tr className="escrow-editor-row">
                           <td colSpan={6}>
@@ -451,8 +620,13 @@ export default function EscrowPlanner({
             </table>
           </div>
           <p className="escrow-table-hint">
-            Select an escrow amount to edit. Changes carry forward by default.
-            Balance is after the projected payment.
+            Select an amount to edit. Dated payments stay in the month paid.
+            Monthly total changes apply to that month only; escrow carries
+            forward by default. Balance is after the month’s projected activity.
+            The starting month’s regular payment and escrow are shown for reference;
+            totals include only payments after the starting balance date.
+            {!principalSupported &&
+              " Restart the Java backend and reload to edit extra principal."}
           </p>
         </>
       ) : (
@@ -523,7 +697,9 @@ export default function EscrowPlanner({
         <p role="status">
           <span className={`escrow-status-dot ${dirty ? "is-unsaved" : ""}`} />
           {dirty
-            ? "Unsaved changes. Calculate or save to update totals."
+            ? projection
+              ? "Preview updated. Save to keep these changes."
+              : "Unsaved changes. Enter valid amounts to update the estimate."
             : "Saved with this mortgage profile"}
         </p>
         <div>
@@ -545,7 +721,7 @@ export default function EscrowPlanner({
             disabled={disabled || !supported || conflict}
           >
             <Save size={15} />
-            Save plan & escrow
+            Save monthly changes
           </button>
         </div>
       </div>
@@ -554,9 +730,11 @@ export default function EscrowPlanner({
         <p>
           Default escrow: {money(Number(defaultAmount) || 0, 2)}/month. Totals
           cover future payments after the balance snapshot, including extra
-          principal. A dash means no projected payment or that results need
-          recalculating. Escrow does not reduce principal or change interest
-          savings. Taxes and insurance can continue after payoff.
+          principal, capped at the remaining loan balance. A dash means no
+          projected payment or that results need recalculating. Escrow is
+          charged only with future regular payments. Escrow does not reduce
+          principal or change interest savings. Taxes and insurance can continue
+          after payoff.
           {projection
             ? ` Total projected housing payments through payoff: ${money(projection.totalPayments, 2)}.`
             : ""}
