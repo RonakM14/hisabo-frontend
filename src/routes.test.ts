@@ -3,7 +3,7 @@ import { pathToView, viewToPath } from "./routes";
 import type { RouteWorkspaceView } from "./routes";
 
 const table: Array<[string, string, RouteWorkspaceView]> = [
-  ["/", "overview", "budget"],
+  ["/overview", "overview", "budget"],
   ["/budget", "budgets", "budget"],
   ["/budget/paychecks", "budgets", "paychecks"],
   ["/transactions", "transactions", "budget"],
@@ -56,6 +56,6 @@ describe("routes", () => {
     expect(viewToPath("accounts", "budget")).toBe("/accounts");
     expect(viewToPath("goals", "budget")).toBe("/plan/goals");
     expect(viewToPath("overview", "goals")).toBe("/plan/goals");
-    expect(viewToPath("unknown", "budget")).toBe("/");
+    expect(viewToPath("unknown", "budget")).toBe("/overview");
   });
 });

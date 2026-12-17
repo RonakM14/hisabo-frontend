@@ -16,7 +16,7 @@ export type RouteWorkspaceView =
 export type RouteView = { navigation: string; workspaceView: RouteWorkspaceView };
 
 const routes: ReadonlyArray<readonly [path: string, view: RouteView]> = [
-  ["/", { navigation: "overview", workspaceView: "budget" }],
+  ["/overview", { navigation: "overview", workspaceView: "budget" }],
   ["/budget", { navigation: "budgets", workspaceView: "budget" }],
   ["/budget/paychecks", { navigation: "budgets", workspaceView: "paychecks" }],
   ["/transactions", { navigation: "transactions", workspaceView: "budget" }],
@@ -32,6 +32,7 @@ const routes: ReadonlyArray<readonly [path: string, view: RouteView]> = [
 ];
 
 const aliases: Record<string, string> = {
+  "/": "/overview",
   "/plan": "/plan/goals",
   "/reports": "/reports/cash-flow",
 };
@@ -46,7 +47,7 @@ export function viewToPath(navigation: string, workspaceView: string): string {
   if (navigation === "accounts") return "/accounts";
   if (navigation === "goals") return "/plan/goals";
   const match = routes.find(([, view]) => view.workspaceView === "budget" && view.navigation === navigation);
-  return match ? match[0] : "/";
+  return match ? match[0] : "/overview";
 }
 
 export function pathToView(pathname: string): RouteView {

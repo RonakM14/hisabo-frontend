@@ -758,3 +758,60 @@ body { background: var(--page); color: var(--text); }
 
 /* Give the collapsed brand room above the navigation. */
 .illustrated-app.sidebar-is-collapsed .sidebar nav { margin-top:24px; }
+
+/* Keep mortgage figures at the upper left and their artwork alongside them. */
+.illustrated-app .mortgage-workbench .payoff-outlook-stats > div {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) 84px;
+  grid-template-rows:auto auto 1fr;
+  column-gap:14px;
+  row-gap:5px;
+  align-items:start;
+  min-height:150px;
+  padding:18px;
+}
+.mortgage-workbench .payoff-outlook-stats > div > dt { grid-column:1; grid-row:1; }
+.illustrated-app .mortgage-workbench .payoff-outlook-stats > div > dd {
+  grid-column:1;
+  grid-row:2;
+  clear:none;
+  padding-top:0;
+  margin:0;
+}
+.mortgage-workbench .payoff-outlook-stats > div > small { grid-column:1; grid-row:3; line-height:1.5; }
+.mortgage-workbench .payoff-outlook-stats > div > .mortgage-metric-art-button {
+  grid-column:2;
+  grid-row:1 / 4;
+  float:none;
+  margin:0;
+  justify-self:end;
+  align-self:start;
+  background:none;
+}
+@media(min-width:1201px) {
+  .mortgage-workbench .mortgage-layout.has-analysis { align-items:stretch; }
+  .mortgage-workbench .mortgage-layout.has-analysis > .mortgage-inputs {
+    display:flex;
+    flex-direction:column;
+    align-self:stretch;
+  }
+  .mortgage-workbench .mortgage-layout.has-analysis > .mortgage-inputs > .home-sale-card {
+    margin-top:auto;
+  }
+  .mortgage-workbench .mortgage-layout.has-analysis > .mortgage-inputs > form { margin-bottom:20px; }
+  .mortgage-workbench .mortgage-layout.has-analysis > .mortgage-results {
+    grid-template-rows:auto minmax(0,1fr);
+    align-content:stretch;
+  }
+}
+@media(max-width:760px) {
+  .illustrated-app .mortgage-workbench .payoff-outlook-stats > div {
+    grid-template-columns:minmax(0,1fr) 68px;
+    column-gap:10px;
+    padding:14px;
+    min-height:132px;
+  }
+}
+@media(max-width:640px) {
+  .mortgage-workbench .payoff-outlook-stats { grid-template-columns:1fr; }
+}
