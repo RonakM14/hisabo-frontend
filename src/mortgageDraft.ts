@@ -1,7 +1,9 @@
+import { session } from "./session";
 import type { Draft } from "./MortgageWorkspace";
 const key = (profile: string) => `hisabo.mortgageDraft.${profile}`;
 interface Recovery { revision: number; draft: Draft }
 export function readMortgageDraft(profile: string): Recovery | null {
+  if (session.mode === "google") return null;
   try {
     const item = JSON.parse(localStorage.getItem(key(profile)) || "null");
     if (!item || item.version !== 1 || item.profile !== profile || !Number.isInteger(item.revision)) return null;
@@ -16,10 +18,12 @@ export function readMortgageDraft(profile: string): Recovery | null {
   } catch { return null; }
 }
 export function writeMortgageDraft(profile: string, revision: number, draft: Draft): boolean {
+  if (session.mode === "google") return false;
   try { localStorage.setItem(key(profile), JSON.stringify({ version: 1, profile, revision, draft })); return true; }
   catch { return false; }
 }
 export function clearMortgageDraft(profile: string) {
+  if (session.mode === "google") return;
   try {
     const previous = localStorage.getItem(key(profile));
     if (previous) localStorage.setItem(`${key(profile)}.last`, previous);
