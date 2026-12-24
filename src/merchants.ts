@@ -1,3 +1,4 @@
+import { session } from "./session";
 import type { Transaction } from "./types";
 
 export type Merchant = { id: string; name: string; logo?: string | null; aliases?: string[] };
@@ -117,6 +118,7 @@ export function merchantStorageKey(profileId: string) {
 }
 
 export function loadMerchantSettings(profileId: string): MerchantSettings {
+  if (session.mode === "google") return emptyMerchants();
   try {
     const raw = localStorage.getItem(merchantStorageKey(profileId));
     if (raw) {

@@ -1,3 +1,4 @@
+import { apiFetch, logout, session } from "./session";
 import {
   useCallback,
   useDeferredValue,
@@ -409,7 +410,7 @@ function TransactionForm({
       )}
       <div className="form-save-note">
         <ShieldCheck size={16} />
-        Saved to your {year} ledger on this computer.
+        Saved to your {year} ledger.
       </div>
       <div className="dialog-actions">
         <button
@@ -1179,6 +1180,21 @@ export default function App() {
       setBusy(false);
     }
   }
+  const xmlPath = "/api/profiles/" + encodeURIComponent(profileId) + "/years/" + year + "/xml";
+  async function importXml(file: File) {
+    setDownloadError("");
+    if (file.size > 5 * 1024 * 1024) return setDownloadError("Choose an XML file up to 5 MiB.");
+    if (!window.confirm("Import " + file.name + " into " + profileName + " for " + year + "? Only an empty year can be restored.")) return;
+    setBusy(true);
+    try {
+      const result = await apiFetch(xmlPath, {method:"POST", headers:{"Content-Type":"application/xml"}, body:file});
+      if (!result.ok) throw new Error((await result.json().catch(() => null))?.detail || "Import failed.");
+      await load();
+      setToast("Ledger imported");
+    } catch (error) {
+      setDownloadError(error instanceof Error ? error.message : "Import failed.");
+    } finally { setBusy(false); }
+  }
   function saveLedgerTransaction(draft: TransactionDraft, id?: string) {
     if (!ledger) return Promise.resolve(false);
     const duplicate = ledger.months.some(month => month.transactions.some(existing =>
@@ -1306,6 +1322,7 @@ export default function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
+          {session.mode === "google" && <button type="button" className="secondary-button" onClick={() => void logout()}>Sign out</button>}
           <button type="button" className="sidebar-collapse-button" onClick={toggleSidebar}
             aria-expanded={!sidebarCollapsed} aria-controls="primary-navigation"
             aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}>
@@ -1318,7 +1335,7 @@ export default function App() {
             </span>
             <div>
               <strong>{profileName}</strong>
-              <small>Saved on your computer</small>
+              <small>{session.mode === "google" ? "Signed in with Google" : session.mode === "postgres" ? "Local PostgreSQL" : "Saved on your computer"}</small>
             </div>
             <ShieldCheck size={17} />
           </div>
@@ -1432,13 +1449,25 @@ export default function App() {
                   <strong className="overview-profile-name">
                     {profileName}
                   </strong>
-                  , saved on this computer
+                  {session.mode === "google" ? ", saved to your account" : ", saved on this computer"}
                 </p>
               </div>
               {navigation === "overview" ? <img className="finance-welcome-illustration" src="/illustrations/finance-welcome.png" alt="" width="1774" height="887" decoding="async" /> : <PageIllustration page={navigation === "budgets" ? "budget" : "transactions"} />}
               <div className="heading-actions">
                 {navigation === "overview" && <button type="button" className="secondary-button" disabled={controlsBusy} onClick={() => navigate("cashFlow")}><BarChart3 size={17} /> Reports</button>}
                 {navigation === "budgets" && <button type="button" className="secondary-button" disabled={controlsBusy} onClick={() => openDialog({ kind: "categories" })}><SlidersHorizontal size={17} /> Manage categories</button>}
+                <details style={{position:"relative"}}>
+                  <summary className="secondary-button" style={{cursor:"pointer"}}>XML</summary>
+                  <div style={{position:"absolute",right:0,zIndex:20,padding:10,background:"var(--surface, white)",borderRadius:10,boxShadow:"0 6px 24px #0002",minWidth:170}}>
+                    <a className="secondary-button" href={xmlPath} download>Download XML</a>
+                    <label className="secondary-button" style={{cursor:"pointer"}}>Import XML
+                      <input type="file" hidden accept=".xml,application/xml" disabled={controlsBusy || loading || !ledger} onChange={e=>{
+                        const file=e.currentTarget.files?.[0]; e.currentTarget.value="";
+                        if(file) void importXml(file);
+                      }}/>
+                    </label>
+                  </div>
+                </details>
                 <button
                   className="secondary-button refresh-button"
                   aria-label="Refresh from backend"
@@ -1626,7 +1655,7 @@ export default function App() {
                 <motion.footer className="page-footer" variants={riseIn}>
                   <span>
                     <ShieldCheck size={15} />
-                    Your data stays on your computer.
+                    {session.mode === "google" ? "Signed in · Account ledger" : "Your data stays on your computer."}
                   </span>
                   <span>Hisabo, {year} ledger, USD</span>
                 </motion.footer>

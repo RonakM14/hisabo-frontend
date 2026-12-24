@@ -14,7 +14,7 @@ export default defineConfig(({ mode }) => {
       host: "127.0.0.1",
       port: 5173,
       strictPort: true,
-      open: "http://hisabo.localhost:5173",
+      open: env.LEDGER_LOGIN === "google" ? "http://localhost:5173/overview" : "http://hisabo.localhost:5173",
       proxy,
       watch: { usePolling: true, interval: 300 },
     },

@@ -108,7 +108,7 @@ try {
     stop(1);
   } else {
     console.log(
-      "\nHisabo is ready at http://hisabo.localhost:5173. Opening your browser… Ctrl+C stops both apps.\n",
+      env.LEDGER_LOGIN === "google" ? "Hisabo is ready at http://localhost:5173/overview" : "\nHisabo is ready at http://hisabo.localhost:5173. Opening your browser… Ctrl+C stops both apps.\n",
     );
     start(
       process.execPath,

@@ -1,3 +1,4 @@
+import { apiFetch } from "./session";
 import type { Plan } from "./planning";
 import type { Merchant, MerchantSettings } from "./merchants";
 import type {
@@ -25,7 +26,7 @@ export class ApiError extends Error {
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`/api${path}`, {
+    response = await apiFetch(`/api${path}`, {
       ...options,
       headers: {
         ...(options.body ? { "Content-Type": "application/json" } : {}),
@@ -192,7 +193,7 @@ export const api = {
       { method: "DELETE" },
     ),
   mortgageExcel: async (profile: string): Promise<Blob> => {
-    const response = await fetch(`/api${profilePath(profile)}/mortgage/excel`, {
+    const response = await apiFetch(`/api${profilePath(profile)}/mortgage/excel`, {
       signal: AbortSignal.timeout(30000),
     });
     if (!response.ok) {
@@ -207,7 +208,7 @@ export const api = {
   download: async (profile: string, year: number): Promise<Blob> => {
     let response: Response;
     try {
-      response = await fetch(
+      response = await apiFetch(
         `/api${profilePath(profile)}/years/${year}/excel`,
         { signal: AbortSignal.timeout(30000) },
       );
