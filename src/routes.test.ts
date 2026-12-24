@@ -12,7 +12,7 @@ const table: Array<[string, string, RouteWorkspaceView]> = [
   ["/accounts/net-worth", "accounts", "netWorth"],
   ["/plan/goals", "goals", "goals"],
   ["/plan/debt", "goals", "debt"],
-  ["/plan/mortgage", "goals", "mortgage"],
+  ["/mortgage", "mortgage", "mortgage"],
   ["/reports/cash-flow", "overview", "cashFlow"],
   ["/reports/spending", "overview", "reports"],
   ["/reports/insights", "overview", "insights"],
@@ -35,6 +35,13 @@ describe("routes", () => {
   it("accepts section aliases", () => {
     expect(pathToView("/plan")).toEqual({ navigation: "goals", workspaceView: "goals" });
     expect(pathToView("/reports")).toEqual({ navigation: "overview", workspaceView: "cashFlow" });
+  });
+
+  it("keeps old mortgage links working under the separate destination", () => {
+    expect(pathToView("/plan/mortgage")).toEqual({ navigation: "mortgage", workspaceView: "mortgage" });
+    expect(pathToView("/plan/mortgage/")).toEqual({ navigation: "mortgage", workspaceView: "mortgage" });
+    expect(viewToPath("mortgage", "budget")).toBe("/mortgage");
+    expect(viewToPath("goals", "mortgage")).toBe("/mortgage");
   });
 
   it("accepts trailing slashes", () => {

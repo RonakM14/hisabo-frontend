@@ -13,6 +13,7 @@ import {
   ArrowRight,
   BarChart3,
   Building2,
+  House,
   CalendarDays,
   Check,
   CheckCircle2,
@@ -69,6 +70,7 @@ import type {
 
 import ProfileManager, { profileInitials } from "./ProfileManager";
 import MortgageWorkspace from "./MortgageWorkspace";
+import type { MortgageProjectionState } from "./mortgage";
 import OverviewVisuals from "./OverviewVisuals";
 import MonthPicker from "./MonthPicker";
 import PageIllustration from "./PageIllustration";
@@ -97,6 +99,7 @@ const primaryNavigation = [
   { id: "transactions", label: "Transactions", mobileLabel: "Activity", icon: ArrowRight },
   { id: "accounts", label: "Accounts", mobileLabel: "Accounts", icon: Building2 },
   { id: "goals", label: "Goals & debt", mobileLabel: "Goals & debt", icon: Target },
+  { id: "mortgage", label: "Mortgage", mobileLabel: "Mortgage", icon: House },
 ] as const;
 function pushPath(path: string) {
   if (path !== window.location.pathname) window.history.pushState(null, "", path);
@@ -973,16 +976,19 @@ export default function App() {
     });
   }
   const [mortgageBusy, setMortgageBusy] = useState(false);
+  const [mortgageProjection, setMortgageProjection] = useState<MortgageProjectionState | null>(null);
   const [workspaceView, setWorkspaceView] = useState<"budget" | "mortgage" | "debt" | "goals" | "accounts" | FinanceView>(
     () => pathToView(window.location.pathname).workspaceView,
   );
   const isMortgage = activeProfile?.template === "MORTGAGE";
+  const visibleNavigation = primaryNavigation.filter(item => item.id !== "mortgage" || isMortgage);
   const showMortgage = isMortgage && workspaceView === "mortgage";
   const showPlanning = workspaceView === "debt" || workspaceView === "goals";
   const showAccounts = workspaceView === "accounts";
   const showFinance = isFinanceView(workspaceView);
   const reportView = workspaceView === "cashFlow" || workspaceView === "reports" || workspaceView === "insights";
   const activeDestination = workspaceView === "budget" ? navigation :
+    workspaceView === "mortgage" ? "mortgage" :
     workspaceView === "paychecks" ? "budgets" :
     workspaceView === "accounts" || workspaceView === "investments" || workspaceView === "netWorth" ? "accounts" :
     reportView ? "overview" : "goals";
@@ -994,7 +1000,6 @@ export default function App() {
   ] : activeDestination === "goals" ? [
     { id: "goals", label: "Savings" },
     { id: "debt", label: "Debt payoff" },
-    ...(isMortgage ? [{ id: "mortgage", label: "Mortgage" }] : []),
   ] : activeDestination === "budgets" ? [
     { id: "budgets", label: "Monthly plan" },
     { id: "paychecks", label: "Paycheck plan" },
@@ -1283,7 +1288,7 @@ export default function App() {
         </button>
         <span className="nav-label">WORKSPACE</span>
         <nav id="primary-navigation" aria-label="Main navigation">
-          {primaryNavigation.map(item => (
+          {visibleNavigation.map(item => (
             <button
               key={item.id}
               aria-label={item.label}
@@ -1380,6 +1385,7 @@ export default function App() {
                 profileId={profileId}
                 name={profileName}
                 onBusyChange={setMortgageBusy}
+                onProjectionChange={setMortgageProjection}
               />
             </div>
           )}
@@ -1399,6 +1405,7 @@ export default function App() {
               profileId={profileId}
               profileName={profileName}
               mortgageProfile={isMortgage}
+              liveMortgage={mortgageProjection}
               onBusyChange={setPlanningBusy}
               ledger={ledger}
               year={year}
@@ -1630,7 +1637,7 @@ export default function App() {
         </div>
       </main>
       <nav className="mobile-nav" aria-label="Mobile navigation">
-        {primaryNavigation.map(item => (
+        {visibleNavigation.map(item => (
           <button key={item.id} type="button" disabled={controlsBusy}
             aria-label={item.label}
             aria-current={activeDestination === item.id ? "page" : undefined}

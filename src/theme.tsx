@@ -30,7 +30,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     document.documentElement.dataset.theme = theme;
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute("content", theme === "dark" ? "#e0e8d8" : "#eef2f4");
+      ?.setAttribute("content", theme === "dark" ? "#111f26" : getComputedStyle(document.documentElement).getPropertyValue("--page").trim() || "#eef2f3");
   }, [theme]);
   useEffect(() => {
     const followStorage = (event: StorageEvent) => {

@@ -22,6 +22,8 @@ import type {
   Plan,
 } from "./planning";
 import type { YearLedger } from "./types";
+import type { MortgageView, MortgageProjectionState } from "./mortgage";
+import { resolveMortgageLiability } from "./mortgageBalance";
 
 export const FINANCE_VIEWS = {
   investments: "Investments",
@@ -443,6 +445,7 @@ export default function FinanceWorkspace({
   profileId,
   profileName,
   mortgageProfile,
+  liveMortgage,
   onBusyChange,
   ...ledgerProps
 }: {
@@ -450,6 +453,7 @@ export default function FinanceWorkspace({
   profileId: string;
   profileName: string;
   mortgageProfile: boolean;
+  liveMortgage?: MortgageProjectionState | null;
   onBusyChange: (busy: boolean) => void;
   ledger: YearLedger | null;
   year: number;
@@ -461,10 +465,9 @@ export default function FinanceWorkspace({
   error: string;
 }) {
   const [plan, setPlan] = useState<Plan>();
-  const [mortgage, setMortgage] = useState<{
-    balance: number;
-    balanceDate: string;
-  } | null>();
+  const today = localDay();
+  const [mortgageView, setMortgageView] = useState<MortgageView | null>();
+  const mortgage = resolveMortgageLiability(mortgageView, liveMortgage, profileId, ledgerProps.year, ledgerProps.month);
   const [mortgageError, setMortgageError] = useState("");
   const [error, setError] = useState("");
   const [version, setVersion] = useState(0);
@@ -472,7 +475,6 @@ export default function FinanceWorkspace({
   const [saving, setSaving] = useState(false);
   const [editor, setEditor] = useState<FinanceEntry | "new" | null>(null);
   const [removing, setRemoving] = useState<string>();
-  const today = localDay();
   const [start, setStart] = useState(today);
   const [end, setEnd] = useState(() => {
     const date = new Date();
@@ -510,12 +512,12 @@ export default function FinanceWorkspace({
         if (!controller.signal.aborted) setLoading(false);
       });
     if (needsMortgage) {
-      setMortgage(undefined);
+      setMortgageView(undefined);
       setMortgageError("");
       api
         .mortgage(profileId, controller.signal)
         .then((data) => {
-          if (!controller.signal.aborted) setMortgage(data.loan);
+          if (!controller.signal.aborted) setMortgageView(data);
         })
         .catch((error) => {
           if (!controller.signal.aborted) setMortgageError(errorMessage(error));
@@ -664,6 +666,11 @@ export default function FinanceWorkspace({
                   )}
                   {mode === "netWorth" && (
                     <>
+                      {needsMortgage && <div className="finance-projection-month">
+                        <span>Mortgage projection month</span>
+                        <MonthPicker year={ledgerProps.year} month={ledgerProps.month}
+                          onChange={(year, month) => { ledgerProps.setYear(year); ledgerProps.setMonth(month); }} />
+                      </div>}
                       <Metrics
                         artPrefix="networth" artwork={["assets", "liabilities", "net"]}
                         items={[
@@ -703,13 +710,16 @@ export default function FinanceWorkspace({
                           {mortgage && (
                             <li>
                               <span>
-                                Mortgage statement balance ·{" "}
+                                Mortgage {mortgage.projected ? "projected" : "statement"} balance ·{" "}
                                 {dateLabel(mortgage.balanceDate)}
                               </span>
                               <strong>{currency(mortgage.balance)}</strong>
                             </li>
                           )}
                         </ul>
+                        {liveMortgage?.profileId === profileId && liveMortgage.unsaved && (
+                          <p role="status">{liveMortgage.pending ? "Updating mortgage balance…" : "Includes unsaved mortgage changes. Save in Mortgage to keep them."}</p>
+                        )}
                         <p>
                           Add cash, property, and other balances here. Enter
                           each balance once across Accounts, Investments, Debt

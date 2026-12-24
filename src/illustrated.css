@@ -815,3 +815,5 @@ body { background: var(--page); color: var(--text); }
 @media(max-width:640px) {
   .mortgage-workbench .payoff-outlook-stats { grid-template-columns:1fr; }
 }
+.finance-projection-month { display:flex; align-items:center; justify-content:flex-end; gap:12px; margin-bottom:16px; color:var(--text-muted); font-size:13px; }
+@media(max-width:640px) { .finance-projection-month { justify-content:space-between; flex-wrap:wrap; } }

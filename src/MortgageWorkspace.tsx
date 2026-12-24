@@ -1,3 +1,4 @@
+import { readMortgageDraft, writeMortgageDraft, clearMortgageDraft } from "./mortgageDraft";
 import MortgageMetricArt from "./MortgageMetricArt";
 import PageIllustration from "./PageIllustration";
 import { useEffect, useRef, useState } from "react";
@@ -27,6 +28,7 @@ import type {
   MortgageAnalysis,
   MortgageInput,
   MortgageView,
+  MortgageProjectionState,
   EscrowDraft,
   PrincipalDraft,
   HomeSale,
@@ -39,7 +41,7 @@ import {
   shortDate,
 } from "./mortgage";
 
-interface Draft {
+export interface Draft {
   startDate: string;
   balanceDate: string;
   balance: string;
@@ -188,13 +190,17 @@ export default function MortgageWorkspace({
   profileId,
   name,
   onBusyChange,
+  onProjectionChange,
 }: {
   profileId: string;
   name: string;
   onBusyChange: (busy: boolean) => void;
+  onProjectionChange?: (state: MortgageProjectionState) => void;
 }) {
   const [view, setView] = useState<MortgageView | null>(null);
   const [draft, setDraft] = useState<Draft>({ ...emptyDraft });
+  const [recoveredDraft, setRecoveredDraft] = useState<Draft | null>(null);
+  const loadedProfile = useRef("");
   const [editingDetails, setEditingDetails] = useState(false);
   const detailsRef = useRef<HTMLDivElement>(null);
   const startDateRef = useRef<HTMLInputElement>(null);
@@ -238,7 +244,11 @@ export default function MortgageWorkspace({
         const loadedDraft = draftFrom(result),
           fingerprint = JSON.stringify(inputFrom(loadedDraft));
         setView(result);
-        setDraft(loadedDraft);
+        const recovery = readMortgageDraft(profileId);
+        loadedProfile.current = profileId;
+        setRecoveredDraft(recovery && recovery.revision !== result.revision ? recovery.draft : null);
+        setDraft(recovery && recovery.revision === result.revision ? recovery.draft : loadedDraft);
+        if (recovery && recovery.revision === result.revision) setStatus("Recovered your unsaved mortgage changes. Save plan to keep them in your workbook.");
         setEditingDetails(!result.loan);
         setAnalysis(result.analysis);
         setSavedInput(result.loan ? fingerprint : "");
@@ -276,6 +286,23 @@ export default function MortgageWorkspace({
     return () => { clearTimeout(timer); controller.abort(); };
   }, [fingerprint, resultsStale, profileId, view?.supportsActualPaymentDates, view?.loan, busy, editingDetails, loading]);
   const dirty = fingerprint !== savedInput;
+  useEffect(() => {
+    if (loading || !view || loadedProfile.current !== profileId || recoveredDraft) return;
+    if (dirty) {
+      if (!writeMortgageDraft(profileId, view.revision, draft))
+        setError("Could not back up these unsaved changes on this browser. Save plan before leaving.");
+    } else clearMortgageDraft(profileId);
+  }, [draft, dirty, loading, profileId, view, recoveredDraft]);
+  useEffect(() => {
+    onProjectionChange?.({
+      profileId,
+      view: view && !resultsStale
+        ? { ...view, ...(view.loan ? JSON.parse(fingerprint) as MortgageInput : {}), analysis }
+        : null,
+      pending: loading || (!!view?.loan && resultsStale),
+      unsaved: dirty,
+    });
+  }, [profileId, view, fingerprint, analysis, resultsStale, dirty, loading, onProjectionChange]);
   const detailsLocked = !!view?.loan && !editingDetails;
   const now = new Date();
   const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -609,6 +636,13 @@ export default function MortgageWorkspace({
         <p className="form-error" role="alert">
           {view.workbookWarning}
         </p>
+      )}
+      {recoveredDraft && (
+        <div className="notice" role="status">
+          Unsaved changes from an earlier session are available. Your saved plan has also changed.
+          <button type="button" onClick={() => { setDraft(recoveredDraft); setRecoveredDraft(null); setStatus("Recovered draft for review. Check your payments before saving."); }}>Review recovered draft</button>
+          <button type="button" onClick={() => { clearMortgageDraft(profileId); setRecoveredDraft(null); }}>Keep saved plan</button>
+        </div>
       )}
       {status && (
         <p className="mortgage-status" role="status">

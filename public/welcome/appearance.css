@@ -1,0 +1,44 @@
+@font-face{font-family:HisaboTight;src:url(fonts/inter-tight-latin-wght-normal.woff2) format('woff2');font-weight:100 900;font-display:swap}
+:root[data-look]{
+  --hs-paper:#eef2f3;
+  --hs-panel:#f9fcfb;
+  --hs-tint:#dbefe7;
+  --hs-ink:#172c2a;
+  --hs-text:#364c4a;
+  --hs-accent:#116f59;
+  --hs-rule:#cfddd8;
+  --hs-title:"Manrope","DM Sans",system-ui,sans-serif;
+  --hs-body:"DM Sans",system-ui,sans-serif;
+}
+:root[data-look="linen"]{
+  --hs-paper:#faf6ec;
+  --hs-panel:#fffdf7;
+  --hs-tint:#e6edd9;
+  --hs-ink:#283c31;
+  --hs-text:#465548;
+  --hs-accent:#45683d;
+  --hs-rule:#dfdfce;
+  --hs-title:HisaboTight,system-ui,sans-serif;
+  --hs-body:var(--hs-title)
+}
+/* Keep an explicitly selected workspace dark theme independent. */
+:root[data-look]:not([data-theme=dark]){
+  --page:var(--hs-paper);--surface:var(--hs-panel);--text:var(--hs-text);
+  --text-strong:var(--hs-ink);--accent-text:var(--hs-accent);--accent-surface:var(--hs-tint);
+  --border:var(--hs-rule);--line:var(--hs-rule);--accent:var(--hs-accent);
+  background:var(--hs-paper)
+}
+:root[data-look=linen]:not([data-theme=dark]){
+  --glass-fill:rgba(255,253,247,.88);--surface-muted:#f2efdf;--nav:#f5f2e6;
+  --button-primary:var(--hs-accent);--button-primary-hover:#365531;--blue:var(--hs-accent);--green:var(--hs-accent)
+}
+:root[data-look]:not([data-theme=dark]) :is(body,.illustrated-app,.inside:not([class*="variant-"])){
+  background:var(--hs-paper)
+}
+:root[data-look] :is(body,button,input,select,textarea,.discover,#example,.inside:not([class*="variant-"])){
+  font-family:var(--hs-body)
+}
+:root[data-look] :is(h1,h2,h3,h4,.brand,.metric-value,.cashflow-summary strong,.donut-label strong,.cine-logo,.cine-footer-brand,.moment-orbit strong,.moment-list button){
+  font-family:var(--hs-title)
+}
+:root[data-look=linen] .illustrated-app .primary-button{background:var(--hs-accent);border-color:var(--hs-accent)}

@@ -25,7 +25,7 @@ const routes: ReadonlyArray<readonly [path: string, view: RouteView]> = [
   ["/accounts/net-worth", { navigation: "accounts", workspaceView: "netWorth" }],
   ["/plan/goals", { navigation: "goals", workspaceView: "goals" }],
   ["/plan/debt", { navigation: "goals", workspaceView: "debt" }],
-  ["/plan/mortgage", { navigation: "goals", workspaceView: "mortgage" }],
+  ["/mortgage", { navigation: "mortgage", workspaceView: "mortgage" }],
   ["/reports/cash-flow", { navigation: "overview", workspaceView: "cashFlow" }],
   ["/reports/spending", { navigation: "overview", workspaceView: "reports" }],
   ["/reports/insights", { navigation: "overview", workspaceView: "insights" }],
@@ -34,6 +34,7 @@ const routes: ReadonlyArray<readonly [path: string, view: RouteView]> = [
 const aliases: Record<string, string> = {
   "/": "/overview",
   "/plan": "/plan/goals",
+  "/plan/mortgage": "/mortgage",
   "/reports": "/reports/cash-flow",
 };
 
@@ -46,6 +47,7 @@ export function viewToPath(navigation: string, workspaceView: string): string {
   // Primary pages: "accounts" and "goals" always render through a workspace view.
   if (navigation === "accounts") return "/accounts";
   if (navigation === "goals") return "/plan/goals";
+  if (navigation === "mortgage") return "/mortgage";
   const match = routes.find(([, view]) => view.workspaceView === "budget" && view.navigation === navigation);
   return match ? match[0] : "/overview";
 }

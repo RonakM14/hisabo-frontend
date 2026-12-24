@@ -2,6 +2,8 @@ import type {
   MortgageAnalysis,
   MortgageLoan,
   MortgagePayment,
+  MortgageView,
+  MortgageProjectionState,
 } from "./mortgage";
 
 export interface BalancePoint {
@@ -70,4 +72,53 @@ export function interpolateBalance(
     interestSaved:
       a.interestSaved + (b.interestSaved - a.interestSaved) * fraction,
   };
+}
+
+export interface MortgageLiabilityBalance {
+  balance: number;
+  balanceDate: string;
+  projected: boolean;
+}
+
+// Read the saved backend projection used by Mortgage's monthly details. Never
+// take the final payoff row, or recalculate interest in the net-worth view.
+export function mortgageBalanceAtMonth(
+  view: {
+    loan: Pick<MortgageLoan, "balance" | "balanceDate"> | null;
+    analysis: Pick<MortgageAnalysis, "accelerated" | "housing"> | null;
+  },
+  year: number,
+  month: number,
+): MortgageLiabilityBalance | null {
+  if (!view.loan) return null;
+  const statement: MortgageLiabilityBalance = { ...view.loan, projected: false };
+  const end = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+  const housing = view.analysis?.housing?.months.filter(row => Number.isFinite(row.balance));
+  const rows = housing?.length ? housing : view.analysis?.accelerated.payments ?? [];
+  const latest = rows
+    .filter(row => row.date >= view.loan!.balanceDate && row.date <= end && Number.isFinite(row.balance))
+    .reduce<(typeof rows)[number] | undefined>(
+      (previous, row) => !previous || row.date >= previous.date ? row : previous,
+      undefined,
+    );
+  return latest
+    ? { balance: latest.balance!, balanceDate: latest.date, projected: true }
+    : statement;
+}
+
+// A pending or fresh live calculation takes precedence over a saved API response,
+// including one that arrives later. Never borrow another profile's projection.
+export function resolveMortgageLiability(
+  saved: MortgageView | null | undefined,
+  live: MortgageProjectionState | null | undefined,
+  profileId: string,
+  year: number,
+  month: number,
+): MortgageLiabilityBalance | null | undefined {
+  if (live?.profileId === profileId) {
+    if (live.pending) return undefined;
+    if (live.view) return mortgageBalanceAtMonth(live.view, year, month);
+  }
+  return saved === undefined ? undefined : saved === null ? null
+    : mortgageBalanceAtMonth(saved, year, month);
 }

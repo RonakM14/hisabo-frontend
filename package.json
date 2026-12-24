@@ -14,11 +14,20 @@
     "dev:all": "node scripts/dev-all.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/fraunces": "^5.3.2",
+    "@fontsource-variable/inter-tight": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "@types/three": "^0.187.0",
     "echarts": "6.1.0",
+    "gsap": "^3.15.1",
+    "lenis": "^1.3.32",
     "lucide-react": "1.48.0",
     "motion": "14.6.0",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@types/node": "26.6.3",

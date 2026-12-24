@@ -133,6 +133,13 @@ export interface MortgageView {
   fileName: string;
   workbookWarning: string | null;
 }
+// Shared across mounted mortgage and finance views; previews stay in memory.
+export interface MortgageProjectionState {
+  profileId: string;
+  view: MortgageView | null;
+  pending: boolean;
+  unsaved: boolean;
+}
 export interface MortgageInput {
   loan: MortgageLoan;
   scenario: MortgageScenario;

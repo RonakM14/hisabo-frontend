@@ -1,0 +1,19 @@
+:root {
+  --linen: #f4efe4;
+  --moss: #1f3a2e;
+  --ink: #14181a;
+  --brass: #b8893b;
+  --clay: #c96f4a;
+  --display-face: 'Fraunces Variable','Fraunces',Georgia,serif;
+  --text-face: 'Inter Tight Variable','Inter Tight','Helvetica Neue',Arial,sans-serif;
+  --number-face: 'JetBrains Mono Variable','JetBrains Mono',monospace;
+  --display: clamp(56px, 5.7vw + 23px, 168px);
+  --heading: clamp(36px, 2.6vw + 22px, 72px);
+  --body: clamp(17px, .14vw + 15.5px, 20px);
+  --caption: 13px;
+  --gutter: clamp(22px, 6vw, 120px);
+  --gap: clamp(18px, 3vh, 40px);
+  --measure: 1680px;
+  --enter: cubic-bezier(.22,1,.36,1);
+  --camera: cubic-bezier(.87,0,.13,1);
+}

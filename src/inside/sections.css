@@ -1,0 +1,52 @@
+.header-actions{display:flex;align-items:center;gap:14px}
+.inside .motion-control{border:1px solid #28544636;border-radius:100%;width:38px;height:38px}
+.motion-control svg{width:16px;height:16px}
+.inside .motion-control:hover{background:#fff}
+.paydays h2{margin:.32em 0}
+.timeline .text-link,.tool-page .text-link{color:var(--green);font-weight:570}
+.paydays{margin-top:clamp(96px,12vw,200px);padding-block:clamp(60px,7vw,125px);background:#e6f4ed}
+.variant-1 .paydays{background:#f7ecd6}
+.paydays .wrap{display:grid;grid-template-columns:.8fr 1.2fr;gap:7%;align-items:center;max-width:1330px}
+.timeline{background:#fffffff2;border-radius:28px;padding:clamp(20px,2.6vw,50px);box-shadow:var(--shadow)}
+.timeline-summary{display:flex;justify-content:space-between;align-items:center}
+.timeline-summary img{width:35%;max-height:140px;object-fit:contain}
+.timeline-summary strong{font-size:clamp(36px,4vw,68px)}
+.days{display:grid;grid-template-columns:repeat(7,1fr);position:relative;margin:1.5em 0 2em}
+.days:before{content:"";position:absolute;width:86%;left:7%;height:2px;top:47px;background:#dce8de}
+.days button{flex-direction:column;font-size:clamp(12px,.92vw,16px);gap:9px;position:relative;line-height:1.4}
+.days button span:first-child{line-height:20px}
+.days i{display:grid;place-items:center;height:36px;width:36px;border-radius:50%;background:#f3f7f4;color:#286044;border:1px solid #dce8de;transition:transform .32s}
+.days button[aria-pressed=true] i,.days button:hover i{background:var(--green);color:white;transform:scale(1.16)}
+.days b{font-size:.94em}
+.toolkit{max-width:1290px;text-align:center;margin:clamp(88px,10vw,190px) auto}
+.toolkit>.eyebrow,.tool-choice{justify-content:center}
+.toolkit h2{margin:.32em 0 .65em}
+.tool-choice{display:flex;gap:8px;flex-wrap:wrap}
+.tool-choice button{border-radius:50px;padding:.67em 1.25em;font-size:.94em}
+.tool-choice button:hover{background:#e0eee4}
+.tool-choice button[aria-pressed=true]{background:var(--ink);color:white}
+.tool-page{display:grid;align-items:center;grid-template-columns:1fr 1fr;text-align:left;gap:7%;padding:4vw 6% 0}
+.tool-page img{width:100%;height:clamp(220px,23vw,395px);object-fit:contain}
+.tool-page h3{font-size:clamp(30px,3vw,54px);line-height:1.08;letter-spacing:-.04em;font-weight:600}
+.tool-page p{margin:1.15em 0}
+.inside[data-motion=false] *{animation:none!important;transition:none!important}
+@media(max-width:1050px){
+  .paydays .wrap{grid-template-columns:1fr;gap:40px;max-width:720px}
+  .days button{font-size:14px}
+  .inside .header-actions{gap:8px}
+  .inside nav{gap:14px}
+}
+@media(max-width:850px){
+  .tool-page{grid-template-columns:1fr;gap:26px;text-align:center;padding:36px 0 0}
+  .tool-page p{margin-inline:auto}
+}
+@media(max-width:680px){
+  .inside .motion-control{width:31px;height:31px}
+  .paydays .wrap{gap:28px}
+  .days{display:flex;flex-direction:column;gap:10px;margin:1em 0}
+  .days button{display:grid;grid-template-columns:28px 54px 1fr auto;text-align:left;gap:8px}
+  .days i{width:26px;height:26px;grid-row:1;grid-column:1}
+  .days:before{width:2px;height:92%;top:4%;left:12px}
+  .tool-choice{display:grid;grid-template-columns:1fr 1fr}
+  .tool-choice button{padding:.7em;font-size:14px}
+}

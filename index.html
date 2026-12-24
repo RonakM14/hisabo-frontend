@@ -26,18 +26,13 @@
         try {
           preference = localStorage.getItem("hisabo.theme");
         } catch (e) {}
-        var theme =
-          preference === "light" || preference === "dark"
-            ? preference
-            : window.matchMedia("(prefers-color-scheme: dark)").matches
-              ? "dark"
-              : "light";
+        var theme = preference === "dark" ? "dark" : "light";
         document.documentElement.dataset.theme = theme;
         document.querySelector('meta[name="theme-color"]').content =
           theme === "dark" ? "#0b1220" : "#f4f6fa";
       })();
     </script>
-  </head>
+  <link rel="stylesheet" href="/welcome/appearance.css"><script src="/welcome/appearance.js"></script></head>
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
