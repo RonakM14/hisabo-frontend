@@ -17,7 +17,7 @@ function entry(unavailable = false) {
       <h1 style={{font:"500 44px Georgia,serif"}}>Hisabo</h1>
       <p style={{lineHeight:1.6,marginBottom:28}}>{unavailable ? "Unable to reach Hisabo. Check the connection and try again." :
         location.search.includes("login=failed") ? "Google sign-in was canceled or could not be completed." :
-        "Sign in to open your account ledger. Your local files stay on your device unless you choose to import them."}</p>
+        "Sign in to open your account ledger. Your local XML files stay on your device."}</p>
       <a style={{display:"inline-block",padding:"14px 22px",borderRadius:10,background:"#1f3a2e",color:"white",textDecoration:"none"}}
         href={unavailable ? "/overview" : "/api/oauth2/authorization/google"}>{unavailable ? "Retry" : "Continue with Google"}</a>
     </section>

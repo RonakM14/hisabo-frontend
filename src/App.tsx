@@ -1,4 +1,4 @@
-import { apiFetch, logout, session } from "./session";
+import { logout, session } from "./session";
 import {
   useCallback,
   useDeferredValue,
@@ -1181,20 +1181,6 @@ export default function App() {
     }
   }
   const xmlPath = "/api/profiles/" + encodeURIComponent(profileId) + "/years/" + year + "/xml";
-  async function importXml(file: File) {
-    setDownloadError("");
-    if (file.size > 5 * 1024 * 1024) return setDownloadError("Choose an XML file up to 5 MiB.");
-    if (!window.confirm("Import " + file.name + " into " + profileName + " for " + year + "? Only an empty year can be restored.")) return;
-    setBusy(true);
-    try {
-      const result = await apiFetch(xmlPath, {method:"POST", headers:{"Content-Type":"application/xml"}, body:file});
-      if (!result.ok) throw new Error((await result.json().catch(() => null))?.detail || "Import failed.");
-      await load();
-      setToast("Ledger imported");
-    } catch (error) {
-      setDownloadError(error instanceof Error ? error.message : "Import failed.");
-    } finally { setBusy(false); }
-  }
   function saveLedgerTransaction(draft: TransactionDraft, id?: string) {
     if (!ledger) return Promise.resolve(false);
     const duplicate = ledger.months.some(month => month.transactions.some(existing =>
@@ -1456,18 +1442,14 @@ export default function App() {
               <div className="heading-actions">
                 {navigation === "overview" && <button type="button" className="secondary-button" disabled={controlsBusy} onClick={() => navigate("cashFlow")}><BarChart3 size={17} /> Reports</button>}
                 {navigation === "budgets" && <button type="button" className="secondary-button" disabled={controlsBusy} onClick={() => openDialog({ kind: "categories" })}><SlidersHorizontal size={17} /> Manage categories</button>}
-                <details style={{position:"relative"}}>
-                  <summary className="secondary-button" style={{cursor:"pointer"}}>XML</summary>
-                  <div style={{position:"absolute",right:0,zIndex:20,padding:10,background:"var(--surface, white)",borderRadius:10,boxShadow:"0 6px 24px #0002",minWidth:170}}>
-                    <a className="secondary-button" href={xmlPath} download>Download XML</a>
-                    <label className="secondary-button" style={{cursor:"pointer"}}>Import XML
-                      <input type="file" hidden accept=".xml,application/xml" disabled={controlsBusy || loading || !ledger} onChange={e=>{
-                        const file=e.currentTarget.files?.[0]; e.currentTarget.value="";
-                        if(file) void importXml(file);
-                      }}/>
-                    </label>
-                  </div>
-                </details>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={controlsBusy || loading || !ledger}
+                  onClick={() => window.location.assign(xmlPath)}
+                >
+                  Download XML
+                </button>
                 <button
                   className="secondary-button refresh-button"
                   aria-label="Refresh from backend"
