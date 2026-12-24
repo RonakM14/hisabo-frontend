@@ -1,0 +1,63 @@
+body:has(.hisabo-entry) { margin: 0; }
+.hisabo-entry, .hisabo-entry * { box-sizing: border-box; }
+@font-face {
+  font-family: EntryBook;
+  src: url('/welcome/fonts/fraunces-latin-standard-normal.woff2');
+  font-display: swap;
+}
+.hisabo-entry {
+  --hs-title: EntryBook, Georgia, serif;
+  --hs-body: HisaboTight, sans-serif;
+  width: 100%;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  background: #faf7ee;
+  color: #1f3a2e;
+  font: 500 17px/1.55 HisaboTight, sans-serif;
+}
+.hisabo-entry section {
+  width: min(420px, 84%);
+  margin: auto;
+  padding: 48px 0;
+}
+.hisabo-entry aside {
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  background: #e5ebdc;
+}
+.hisabo-entry aside img { width: 86%; }
+.hisabo-entry a { color: inherit; text-decoration: underline; text-underline-offset: 4px; }
+.hisabo-entry .entry-brand {
+  font: 600 38px EntryBook, Georgia, serif;
+  letter-spacing: -.075em;
+  text-decoration: none;
+}
+.entry-brand span { color: #b8893b; }
+.hisabo-entry h1 {
+  font: 450 clamp(42px, 4vw, 60px)/1.05 EntryBook, Georgia, serif;
+  color: inherit;
+  letter-spacing: -.06em;
+  margin: 48px 0 18px;
+}
+.hisabo-entry p { color: #48594f; }
+.hisabo-entry .entry-primary {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  background: #1f3a2e;
+  color: white;
+  border-radius: 40px;
+  text-decoration: none;
+  margin: 32px 0 20px;
+  padding: 16px;
+}
+.entry-primary img { background: white; border-radius: 50%; padding: 3px; }
+.entry-note { font-size: 14px; margin-top: 44px; }
+@media (max-width: 800px) {
+  .hisabo-entry { grid-template-columns: 1fr; }
+  .hisabo-entry aside { display: none; }
+}
